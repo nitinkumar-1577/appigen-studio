@@ -6,7 +6,7 @@ export const GENERATION_MODELS = [
   "deepseek-flash",
   "deepseek-v4-pro",
   "openai/gpt-4o-mini",
-  "gemini-2.5-flash",
+  "gemini-3.8-flash",
   "gpt-4o-mini",
   "mistralai/mistral-large-4-1t-a52b",
 ] as const;
@@ -17,7 +17,7 @@ export const PROVIDER_MODELS: Record<AiProvider, readonly GenerationSettings["mo
   groq: ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
   deepseek: ["deepseek-flash", "deepseek-v4-pro"],
   openrouter: ["openai/gpt-4o-mini"],
-  gemini: ["gemini-2.5-flash"],
+  gemini: ["gemini-3.8-flash"],
   openai: ["gpt-4o-mini"],
   nvidia: ["mistralai/mistral-large-4-1t-a52b"],
 };

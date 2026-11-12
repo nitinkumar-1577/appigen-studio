@@ -23,7 +23,7 @@ supabase functions deploy Appigen --project-ref your-project-ref
 
 Lovable AI is the default provider and uses the managed server-side
 `LOVABLE_API_KEY` through `https://ai.gateway.lovable.dev/v1`; its default model
-is `google/gemini-3.7-flash` with `openai/gpt-5.5` available. When the Lovable
+is `google/gemini-3.8-flash` with `openai/gpt-5.5` available. When the Lovable
 key is absent, Groq remains the first fallback (GPT-OSS 20B or 120B).
 DeepSeek uses `deepseek-chat`; OpenRouter, Gemini, OpenAI, and NVIDIA NIM
 are also supported. NVIDIA NIM includes

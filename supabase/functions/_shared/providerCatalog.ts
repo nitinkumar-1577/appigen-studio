@@ -81,7 +81,7 @@ export const PROVIDER_CATALOG: Record<ProviderName, ProviderConfig> = {
     label: "Gemini",
     secretNames: ["GEMINI_API_KEY"],
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-    models: [{ id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", default: true }],
+    models: [{ id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", default: true }],
     supportsModelListing: true,
     protocol: "gemini",
   },
