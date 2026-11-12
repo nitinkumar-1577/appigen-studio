@@ -9,7 +9,6 @@ import {
   Settings,
   Palette,
   LoaderCircle,
-  Server,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -31,7 +30,6 @@ const navItems: { key: ViewKey; icon: LucideIcon; label: string }[] = [
   { key: "apps", icon: AppWindow, label: "My Apps" },
   { key: "templates", icon: LayoutTemplate, label: "Templates" },
   { key: "api", icon: KeyRound, label: "API Settings" },
-  { key: "backend", icon: Server, label: "Backend & Deploy" },
 ];
 
 interface SidebarProps {
