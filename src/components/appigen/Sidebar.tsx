@@ -48,12 +48,14 @@ interface SidebarProps {
   /** Desktop: temporary hover reveal (overlay, does not change pinned state). */
   peek: boolean;
   onPeekChange: (peek: boolean) => void;
+  onPeekEnter?: () => void;
+  onPeekScheduleClose?: () => void;
   /** Mobile: responsive drawer state. */
   mobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
 }
 
-export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpenPricing, isBuilding, progressStage, pinned, onPinnedChange, peek, onPeekChange, mobileOpen, onMobileOpenChange }: SidebarProps) => {
+export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpenPricing, isBuilding, progressStage, pinned, onPinnedChange, peek, onPeekChange, onPeekEnter, onPeekScheduleClose, mobileOpen, onMobileOpenChange }: SidebarProps) => {
   const { accent, setAccent } = useApp();
 
   const handleNav = (v: ViewKey, mobile: boolean) => {
@@ -226,8 +228,8 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
       {/* Desktop sidebar (user-controlled, no auto hide/collapse based on project/build/message state) */}
       <aside
         aria-label="Workspace navigation"
-        onMouseEnter={() => { if (!pinned) onPeekChange(true); }}
-        onMouseLeave={() => { if (!pinned) onPeekChange(false); }}
+        onMouseEnter={() => { if (!pinned) { if (onPeekEnter) onPeekEnter(); else onPeekChange(true); } }}
+        onMouseLeave={() => { if (!pinned) { if (onPeekScheduleClose) onPeekScheduleClose(); else onPeekChange(false); } }}
         className={cn(
           "hidden md:flex h-full flex-col border-r border-sidebar-border bg-sidebar transition-all duration-200 ease-out",
           desktopOverlayPeek

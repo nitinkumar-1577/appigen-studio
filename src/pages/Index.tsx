@@ -536,7 +536,6 @@ const Index = () => {
     }
     if (!questionMode) {
       setView("studio");
-      setWorkspaceSidebarOpen(false);
     }
     setMobileStudioTab(questionMode ? "chat" : "preview");
     setProgressStage("Understanding request");
@@ -1092,14 +1091,6 @@ const Index = () => {
     }
   };
 
-  if (!authReady || (user && accountProjectLoading)) {
-    return (
-      <div className="flex h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
-        Restoring your workspace…
-      </div>
-    );
-  }
-
   const isDesktop = () => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches;
   const openSidebarPeek = () => {
     if (!isDesktop() || sidebarPinned) return;
@@ -1128,6 +1119,14 @@ const Index = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  if (!authReady || (user && accountProjectLoading)) {
+    return (
+      <div className="flex h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
+        Restoring your workspace…
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <div className="relative flex flex-1 overflow-hidden">
@@ -1143,6 +1142,8 @@ const Index = () => {
           onPinnedChange={setSidebarPinned}
           peek={sidebarPeek}
           onPeekChange={setSidebarPeek}
+          onPeekEnter={openSidebarPeek}
+          onPeekScheduleClose={scheduleCloseSidebarPeek}
           mobileOpen={mobileSidebarOpen}
           onMobileOpenChange={setMobileSidebarOpen}
         />
