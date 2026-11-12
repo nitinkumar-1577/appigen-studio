@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks } from "./Index";
+import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, resolveProjectTitle } from "./Index";
 
 describe("Index startup state", () => {
   it("starts every fresh Studio session as a clean Untitled Project", () => {
@@ -41,5 +41,31 @@ describe("Index review status messaging", () => {
       messages[0],
       messages[1],
     ]);
+  });
+});
+
+describe("AI project title", () => {
+  it("uses the AI plan title for new projects and keeps manual names for edits", () => {
+    expect(resolveProjectTitle({ editMode: false, planTitle: "Expense Tracker", fallback: "Fallback Title", currentTitle: "Untitled Project" })).toBe("Expense Tracker");
+    expect(resolveProjectTitle({ editMode: false, fallback: "Fallback Title", currentTitle: "Untitled Project" })).toBe("Fallback Title");
+    expect(resolveProjectTitle({ editMode: true, planTitle: "Ignored", fallback: "Fallback Title", currentTitle: "My Renamed App" })).toBe("My Renamed App");
+    expect(resolveProjectTitle({ editMode: true, fallback: "Fallback Title", currentTitle: "Untitled Project" })).toBe("Fallback Title");
+  });
+});
+
+describe("studio split divider", () => {
+  it("keeps a draggable divider between chat and preview panels", async () => {
+    const { render, screen } = await import("@testing-library/react");
+    const { ResizableHandle, ResizablePanel, ResizablePanelGroup } = await import("@/components/ui/resizable");
+    render(
+      <ResizablePanelGroup direction="horizontal" autoSaveId="appigen-studio-split">
+        <ResizablePanel defaultSize={30} minSize={22} maxSize={40}><div>Chat</div></ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel defaultSize={70} minSize={50}><div>Preview</div></ResizablePanel>
+      </ResizablePanelGroup>,
+    );
+    expect(screen.getByText("Chat")).toBeInTheDocument();
+    expect(screen.getByText("Preview")).toBeInTheDocument();
+    expect(screen.getByRole("separator")).toBeInTheDocument();
   });
 });

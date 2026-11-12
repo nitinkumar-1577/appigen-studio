@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   AppWindow,
   LayoutTemplate,
   KeyRound,
   Sparkles,
-  ChevronLeft,
+  X,
   Settings,
   Palette,
   LoaderCircle,
+  PanelLeft,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -43,74 +44,99 @@ interface SidebarProps {
   /** Desktop: user-controlled pinned/expanded state (in-flow). */
   pinned: boolean;
   onPinnedChange: (pinned: boolean) => void;
-  /** Desktop: temporary hover reveal (overlay, does not change pinned state). */
-  peek: boolean;
-  onPeekChange: (peek: boolean) => void;
-  onPeekEnter?: () => void;
-  onPeekScheduleClose?: () => void;
+  /** Desktop: fully hide the in-flow sidebar (Lovable-style workspace mode). */
+  hidden: boolean;
+  onHiddenChange: (hidden: boolean) => void;
+  /** Desktop: show the sidebar as an overlay opened from the header tab. */
+  overlayOpen: boolean;
+  onOverlayOpenChange: (open: boolean) => void;
+  /** Desktop: allow hiding the in-flow sidebar (only inside an app workspace). */
+  canHide?: boolean;
   /** Mobile: responsive drawer state. */
   mobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
 }
 
-export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpenPricing, isBuilding, progressStage, pinned, onPinnedChange, peek, onPeekChange, onPeekEnter, onPeekScheduleClose, mobileOpen, onMobileOpenChange }: SidebarProps) => {
+export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpenPricing, isBuilding, progressStage, pinned, onPinnedChange, hidden, onHiddenChange, overlayOpen, onOverlayOpenChange, canHide = false, mobileOpen, onMobileOpenChange }: SidebarProps) => {
   const { accent, setAccent } = useApp();
 
-  const handleNav = (v: ViewKey, mobile: boolean) => {
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onOverlayOpenChange(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlayOpen, onOverlayOpenChange]);
+
+  const handleNav = (v: ViewKey, close?: () => void) => {
     onChange(v);
-    if (mobile) onMobileOpenChange(false);
+    close?.();
   };
 
-  const desktopExpanded = pinned || peek;
-  const desktopOverlayPeek = !pinned && peek;
-
-  const SidebarBody = ({ mobile }: { mobile: boolean }) => {
-    const expanded = mobile ? true : desktopExpanded;
-    const compact = !mobile && !expanded;
-    const closeMobile = () => onMobileOpenChange(false);
+  const SidebarBody = ({ mobile, overlay = false, onClose }: { mobile: boolean; overlay?: boolean; onClose?: () => void }) => {
+    const expanded = mobile || overlay ? true : pinned;
+    const compact = !expanded;
+    const closeSidebar = () => (onClose ? onClose() : onMobileOpenChange(false));
+    const closeOnNav = mobile || overlay ? closeSidebar : undefined;
     return (
       <>
         <div className="flex h-16 items-center gap-2.5 px-4">
           <button
-            onClick={() => handleNav("studio", mobile)}
+            onClick={() => handleNav("studio", closeOnNav)}
             className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-primary shadow-glow"
             aria-label="Open Studio"
           >
             <Sparkles className="h-4 w-4 text-primary-foreground" strokeWidth={2.5} />
           </button>
           {expanded && (
-            <span className="font-display text-lg font-bold tracking-tight text-foreground animate-fade-in">
+            <span className="font-display text-lg font-bold tracking-tight text-foreground">
               AppiGen
             </span>
           )}
           {mobile ? (
             <button
-              onClick={closeMobile}
+              onClick={closeSidebar}
               aria-label="Close sidebar"
               className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-sidebar-accent/60 hover:text-foreground"
             >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-          ) : pinned ? (
-            <button
-              onClick={() => onPinnedChange(false)}
-              aria-label="Collapse sidebar"
-              title="Collapse sidebar ([)"
-              className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-sidebar-accent/60 hover:text-foreground"
-            >
-              <ChevronLeft className="h-4 w-4" />
+              <X className="h-4 w-4" />
             </button>
           ) : null}
         </div>
 
-        <nav className="flex-1 px-3 py-4">
+        {!mobile && !pinned && canHide && (
+          <div className="space-y-1 px-3 pb-2">
+            <button
+              onClick={() => onPinnedChange(true)}
+              aria-label="Open sidebar"
+              title="Open sidebar ([)"
+              className="flex h-10 w-full items-center justify-center rounded-xl text-muted-foreground transition-smooth hover:bg-sidebar-accent/60 hover:text-foreground"
+            >
+              <PanelLeft className="h-5 w-5" />
+            </button>
+            <button
+              onClick={() => onHiddenChange(true)}
+              aria-label="Hide sidebar"
+              title="Hide sidebar"
+              className="flex h-9 w-full items-center justify-center rounded-xl text-muted-foreground transition-smooth hover:bg-sidebar-accent/60 hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        <nav className="flex-1 px-3 py-2">
           <ul className="space-y-1">
             {navItems.map((item) => {
               const isActive = active === item.key;
               return (
                 <li key={item.key}>
                   <button
-                    onClick={() => handleNav(item.key, mobile)}
+                    onClick={() => handleNav(item.key, closeOnNav)}
                     className={cn(
                       "group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-smooth",
                       isActive
@@ -186,19 +212,6 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
             {expanded && <span>Settings</span>}
           </button>
         </div>
-
-        {!mobile && (
-          <button
-            onClick={() => onPinnedChange(!pinned)}
-            aria-label={pinned ? "Collapse sidebar" : "Pin sidebar open"}
-            title={pinned ? "Collapse sidebar ([)" : "Pin sidebar ([)"}
-            className="absolute -right-3 top-20 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface-elevated text-muted-foreground shadow-soft transition-smooth hover:text-primary"
-          >
-            <ChevronLeft
-              className={cn("h-3.5 w-3.5 transition-transform", !pinned && "rotate-180")}
-            />
-          </button>
-        )}
       </>
     );
   };
@@ -223,21 +236,35 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
         <SidebarBody mobile />
       </aside>
 
-      {/* Desktop sidebar (user-controlled, no auto hide/collapse based on project/build/message state) */}
-      <aside
-        aria-label="Workspace navigation"
-        onMouseEnter={() => { if (!pinned) { if (onPeekEnter) onPeekEnter(); else onPeekChange(true); } }}
-        onMouseLeave={() => { if (!pinned) { if (onPeekScheduleClose) onPeekScheduleClose(); else onPeekChange(false); } }}
-        className={cn(
-          "hidden md:flex h-full flex-col border-r border-sidebar-border bg-sidebar transition-all duration-200 ease-out",
-          desktopOverlayPeek
-            ? "fixed inset-y-0 left-0 z-50 w-60 shadow-elevated"
-            : "relative z-30 shrink-0",
-          !desktopOverlayPeek && (pinned ? "w-60" : "w-[72px]"),
-        )}
-      >
-        <SidebarBody mobile={false} />
-      </aside>
+      {/* Desktop overlay opened from the header tab */}
+      {overlayOpen && (
+        <>
+          <div
+            onClick={() => onOverlayOpenChange(false)}
+            className="fixed inset-0 z-40 hidden bg-transparent md:block"
+            aria-hidden="true"
+          />
+          <aside
+            aria-label="Workspace navigation"
+            className="fixed inset-y-0 left-0 z-50 hidden h-full w-64 flex-col border-r border-sidebar-border bg-sidebar shadow-elevated animate-fade-in md:flex"
+          >
+            <SidebarBody mobile={false} overlay onClose={() => onOverlayOpenChange(false)} />
+          </aside>
+        </>
+      )}
+
+      {/* Desktop sidebar (no hover popup/peek overlay) */}
+      {!hidden && (
+        <aside
+          aria-label="Workspace navigation"
+          className={cn(
+            "hidden md:flex h-full flex-col border-r border-sidebar-border bg-sidebar transition-all duration-200 ease-out relative z-30 shrink-0",
+            pinned ? "w-60" : "w-[72px]",
+          )}
+        >
+          <SidebarBody mobile={false} />
+        </aside>
+      )}
     </>
   );
 };

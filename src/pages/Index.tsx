@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Sidebar, type ViewKey } from "@/components/appigen/Sidebar";
 import { PromptPanel } from "@/components/appigen/PromptPanel";
 import { PreviewPanel } from "@/components/appigen/PreviewPanel";
@@ -29,15 +29,16 @@ import { readGeneratedBackendState } from "@/lib/backend/generatedAppBackendStor
 import { isNewAppPrompt, isProjectConversation } from "@/lib/projects/promptIntent";
 import { formatImplementationPlan } from "@/lib/projects/implementationPlan";
 import { mergeGeneratedFile, orderBuildFiles, runSequentialFileBuild, selectFilesForEdit, validateBuildFileResponse, validateFileTree, type BuildFileProgress } from "@/lib/projects/buildWorkflow";
-import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, deleteLocalVersion, discardProjectDraft, readProjectChangeRecords, readProjectDraft, readProjectMemory, writeLocalVersion, writeProjectChangeRecord, writeProjectDraft, writeProjectMemory, writeProjectMessages, type ChatMessage, type LocalProjectVersion } from "@/lib/projects/projectStorage";
+import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, deleteLocalVersion, discardProjectDraft, readProjectChangeRecords, readProjectDraft, readLocalVersionsForProject, readProjectMemory, writeLocalVersion, writeProjectChangeRecord, writeProjectDraft, writeProjectMemory, writeProjectMessages, type ChatMessage, type LocalProjectVersion } from "@/lib/projects/projectStorage";
 import { computeChangeRecord, formatChangeRecord } from "@/lib/projects/changeTracking";
 import { formatUnderstandingForPrompt, understandProject } from "@/lib/projects/projectUnderstanding";
 import { detectConflicts, formatMemoryForPrompt, updateProjectMemory } from "@/lib/projects/projectMemory";
 import { clearProjectVersions, createProjectVersion, deleteProject, deleteProjectVersion, loadProject, loadProjectVersions, persistActivity, persistProject, subscribeToProjectSync } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
 import { trackAnonymousUsage } from "@/lib/telemetry";
-import { analyzeIntent, responseLanguageInstruction } from "@/lib/projects/conversationIntelligence";
-import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, emptyQualityState, finalizeRepairAttempt, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, type QualityState, type RepairAttempt, type RuntimeIssue } from "@/lib/projects/qualityEngine";
+import { analyzeIntent, intentSummary, resolveFollowUp, responseLanguageInstruction } from "@/lib/projects/conversationIntelligence";
+import { createActivityId, type BuildActivity } from "@/lib/projects/conversationActivity";
+import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, emptyQualityState, finalizeRepairAttempt, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, type CheckStatus, type QualityState, type RepairAttempt, type RuntimeIssue } from "@/lib/projects/qualityEngine";
 
 const VIEW_TITLES: Record<ViewKey, string> = {
   studio: "",
@@ -78,6 +79,11 @@ export const removePromptConversationBlocks = (messages: ChatMessage[], promptTe
     if (!removing) result.push(message);
   }
   return result;
+};
+
+export const resolveProjectTitle = (options: { editMode: boolean; planTitle?: string; fallback: string; currentTitle: string }) => {
+  if (options.editMode) return options.currentTitle && options.currentTitle !== "Untitled Project" ? options.currentTitle : options.fallback;
+  return options.planTitle?.trim() || options.fallback;
 };
 
 const suggestProjectTitle = (promptText: string) => {
@@ -144,20 +150,44 @@ const Index = () => {
   const [buildTimeline, setBuildTimeline] = useState<string[]>([]);
   const partialBuildRef = useRef<{ prompt: string; code: string; completedPaths: string[] } | null>(null);
   const [versionMenuOpen, setVersionMenuOpen] = useState(false);
-  const [manualFixing, setManualFixing] = useState(false);
+  const [previewRuntime, setPreviewRuntime] = useState<{ status: "idle" | "pending" | "mounted" | "error"; message?: string; errorKind?: string }>({ status: "idle" });
   const abortRef = useRef<AbortController | null>(null);
+  const promptInputRef = useRef<HTMLTextAreaElement>(null);
   const previousUserRef = useRef(false);
   const [sidebarPinned, setSidebarPinned] = useState(true);
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
+  const [activityStartedAt, setActivityStartedAt] = useState<number | undefined>(undefined);
+  const [activityExplanation, setActivityExplanation] = useState<string | undefined>(undefined);
+  const buildFilesRef = useRef<BuildFileProgress[]>([]);
+  const buildTimelineRef = useRef<string[]>([]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [sidebarPeek, setSidebarPeek] = useState(false);
-  const peekCloseTimer = useRef<number | undefined>(undefined);
   const [mobileStudioTab, setMobileStudioTab] = useState<"chat" | "preview">(initialState.mobileTab);
   const [qualityState, setQualityState] = useState<QualityState>(emptyQualityState());
   const [qualityRunning, setQualityRunning] = useState(false);
+  const [manualFixing, setManualFixing] = useState(false);
   const runtimeIssuesRef = useRef<RuntimeIssue[]>([]);
   const repairAttemptsRefState = useRef<RepairAttempt[]>([]);
+  const pendingBuildRef = useRef<{ title: string; provider: string; editMode: boolean; validationSummary: string; changeSummary?: string; memoryNote?: string } | null>(null);
   const showPreview = Boolean(lastCode) || isGeneratingApp;
   const promptActivityTimer = useRef<number | undefined>(undefined);
+
+  const hasAppWorkspace = isGeneratingApp || Boolean(lastCode);
+  const hadAppWorkspaceRef = useRef(false);
+  useEffect(() => {
+    if (hasAppWorkspace && !hadAppWorkspaceRef.current) {
+      // Lovable-style workspace: once an app exists the sidebar steps aside
+      // and a top-left tab reopens it as an overlay.
+      setSidebarPinned(false);
+      setSidebarHidden(true);
+      setSidebarOverlayOpen(false);
+    } else if (!hasAppWorkspace) {
+      setSidebarPinned(true);
+      setSidebarHidden(false);
+      setSidebarOverlayOpen(false);
+    }
+    hadAppWorkspaceRef.current = hasAppWorkspace;
+  }, [hasAppWorkspace]);
 
   const navigateView = (next: ViewKey) => {
     setView(next);
@@ -254,6 +284,7 @@ const Index = () => {
           return;
         }
         setProjectTitle(remote.title);
+        setTitleManuallyEdited(remote.title !== "Untitled Project");
         setPrompt(remote.prompt);
         setLastCode(remote.code);
         setLastSyncedCode(remote.code);
@@ -322,13 +353,20 @@ const Index = () => {
     return () => window.clearTimeout(timeout);
   }, [authReady, user, session?.user.id, projectId, projectTitle, prompt, lastCode, messages]);
 
-  const refreshQuality = (overrides: { code?: string | null; reviewFindings?: QualityState["reviewFindings"]; runtimeErrors?: RuntimeIssue[]; repairAttempts?: RepairAttempt[]; previewSummary?: string } = {}) => {
+  const refreshQuality = (overrides: { code?: string | null; reviewFindings?: QualityState["reviewFindings"]; runtimeErrors?: RuntimeIssue[]; repairAttempts?: RepairAttempt[]; previewStatus?: "idle" | "pending" | "mounted" | "error"; previewSummary?: string } = {}) => {
     const code = overrides.code ?? lastCode ?? "";
     const runtimeErrors = overrides.runtimeErrors ?? runtimeIssuesRef.current;
     const repairAttempts = overrides.repairAttempts ?? repairAttemptsRefState.current;
-    const previewFailed = runtimeErrors.some((e) => ["error", "promise", "compile", "render", "blank"].includes(e.kind));
-    const previewHealth = code ? { status: previewFailed ? "failed" as const : (runtimeErrors.length ? "failed" as const : "passed" as const), summary: previewFailed ? "Runtime/preview errors detected from live preview signals." : (runtimeErrors.length ? "Console/resource issues reported by preview runtime." : "No runtime errors reported by preview; basic render signal observed when available."), details: runtimeErrors.slice(0, 5).map((e) => `${e.kind}: ${e.message}`) } : null;
-    const next = buildQualityState({ code, prompt, reviewFindings: overrides.reviewFindings ?? qualityState.reviewFindings, runtimeErrors, repairAttempts, previewHealth });
+    const status = overrides.previewStatus ?? previewRuntime.status;
+    let previewSummary = overrides.previewSummary ?? "";
+    if (!previewSummary) {
+      if (status === "mounted") previewSummary = "Preview mounted successfully (live runtime mount verified).";
+      else if (status === "error") previewSummary = "Preview runtime error reported (live verification failed).";
+      else if (status === "pending") previewSummary = "Static/project validation passed. Live preview mount/runtime verification pending.";
+      else previewSummary = "Live preview verification not started.";
+    }
+    const previewCheckStatus: CheckStatus = status === "mounted" ? "passed" : status === "error" ? "failed" : status === "pending" ? "running" : "idle";
+    const next = buildQualityState({ code, prompt, reviewFindings: overrides.reviewFindings ?? qualityState.reviewFindings, runtimeErrors, repairAttempts, previewHealth: { status: previewCheckStatus, summary: previewSummary } });
     setQualityState(next);
     return next;
   };
@@ -434,7 +472,37 @@ const Index = () => {
   const lastReportedRef = useRef<string>("");
   const isRepairingRef = useRef(false);
 
-  // Listen for runtime/preview signals: update quality and trigger autonomous repair (max 3 attempts per issue)
+  const handlePreviewRuntime = (event: { kind: "ready" | "error"; message?: string; stack?: string; errorKind?: string }) => {
+    if (event.kind === "ready") {
+      setPreviewRuntime({ status: "mounted" });
+      const hadErrors = runtimeIssuesRef.current.some((e) => ["error", "promise", "compile", "render", "blank"].includes(e.kind));
+      refreshQuality({ runtimeErrors: runtimeIssuesRef.current, previewStatus: hadErrors ? "error" : "mounted", previewSummary: hadErrors ? "Preview mounted but runtime issues were reported." : "Preview mounted successfully (live runtime mount verified)." });
+      const pending = pendingBuildRef.current;
+      if (pending) {
+        pendingBuildRef.current = null;
+        setBuildTimeline((current) => [...current, "Live preview mounted successfully"]);
+        setMessages((current) => {
+          const idx = [...current].reverse().findIndex((m) => m.role === "assistant" && m.content.includes("Live preview verification: pending"));
+          if (idx === -1) return current;
+          const real = current.length - 1 - idx;
+          return current.map((m, i) => i === real ? { ...m, content: m.content.replace(/\n\nLive preview verification: pending[^\n]*/g, "\n\nLive preview verification: mounted successfully.") } : m);
+        });
+        toast({ title: pending.editMode ? "Preview verified" : "App ready", description: `${pending.title} mounted in preview.` });
+      }
+      return;
+    }
+    const kind = event.errorKind || "error";
+    const msg = String(event.message || "Preview runtime error");
+    runtimeIssuesRef.current = mergeRuntimeError(runtimeIssuesRef.current, { kind, message: msg, stack: event.stack });
+    setPreviewRuntime({ status: "error", message: msg, errorKind: kind });
+    refreshQuality({ runtimeErrors: runtimeIssuesRef.current, previewStatus: "error", previewSummary: `Preview runtime ${kind}: ${msg}` });
+    if (["error", "promise", "compile", "render", "blank"].includes(kind)) {
+      setBuildTimeline((current) => [...current, `Preview ${kind}: ${msg.slice(0, 120)}`]);
+      // notify; autonomous repair effect also listens but this path ensures parent state is authoritative
+    }
+  };
+
+  // Autonomous targeted repair on preview/runtime failures (max 3 attempts per issue). Runtime state is reported via handlePreviewRuntime.
   useEffect(() => {
     const onMsg = async (ev: MessageEvent) => {
       const previewWindow = document.querySelector<HTMLIFrameElement>('iframe[title="AppiGen Sandbox Preview"]')?.contentWindow;
@@ -442,15 +510,6 @@ const Index = () => {
       const m = ev.data as { __appigen?: boolean; kind?: string; message?: string; stack?: string } | null;
       if (!m || typeof m !== "object" || !m.__appigen) return;
       const kind = String(m.kind || "");
-      if (kind === "ready") {
-        // preview became healthy; refresh quality signals without creating fake passes
-        refreshQuality({ runtimeErrors: runtimeIssuesRef.current });
-        return;
-      }
-      if (["error", "compile", "promise", "blank", "render", "console"].includes(kind)) {
-        runtimeIssuesRef.current = mergeRuntimeError(runtimeIssuesRef.current, { kind, message: String(m.message || ""), stack: typeof m.stack === "string" ? m.stack : undefined });
-        refreshQuality({ runtimeErrors: runtimeIssuesRef.current });
-      }
       if (!["error", "compile", "promise", "blank", "render"].includes(kind)) return;
       if (!lastCode || isRepairingRef.current) return;
       const issue = `${kind}: ${String(m.message || "Preview failure").slice(0, 400)}`;
@@ -522,6 +581,14 @@ const Index = () => {
     const questionMode = !intent.shouldBuild;
     const generationSettings = readGenerationSettings();
     const buildStartedAt = Date.now();
+    const activityId = createActivityId();
+    let planTitleApplied = "";
+    setActivityStartedAt(buildStartedAt);
+    const explanationText = intentSummary(intent.intent);
+    setActivityExplanation(explanationText);
+    let resolvedExplanation = explanationText;
+    buildFilesRef.current = [];
+    buildTimelineRef.current = [];
     const baseMessages = editMode ? messages : [];
     const submitted: ChatMessage = { role: "user", content: trimmed, timestamp: Date.now() };
     const nextMessages = [...baseMessages, submitted];
@@ -546,6 +613,14 @@ const Index = () => {
     const existingMemory = (editMode || Boolean(baseCodeForEdit)) ? readProjectMemory(projectKey) : null;
     const recentChanges = (editMode || Boolean(baseCodeForEdit)) ? readProjectChangeRecords(projectKey) : [];
     const recentChangeSummary = recentChanges[0] ? formatChangeRecord(recentChanges[0]) : "";
+    const followUp = resolveFollowUp(trimmed, {
+      hasExistingProject: Boolean(baseCodeForEdit),
+      recentFiles: recentChanges.flatMap((record) => record.changedPaths),
+      lastAssistantMessage: [...messages].reverse().find((message) => message.role === "assistant" && message.kind !== "activity")?.content,
+    });
+    const followUpText = followUp.referencesPrevious
+      ? `Follow-up references: ${followUp.undo ? "revert the previous change; " : ""}${followUp.mentionedFiles.length ? `target files: ${followUp.mentionedFiles.join(", ")}` : "the previous change"}${followUp.previousFileContext ? `\nPrevious assistant summary: ${followUp.previousFileContext}` : ""}`
+      : "";
     const memoryPreview = (editMode || Boolean(baseCodeForEdit)) ? updateProjectMemory({ existing: existingMemory, projectKey, projectId, title: projectTitle, understanding, messages: nextMessages, prompt: trimmed }) : null;
     if (understanding) setBuildTimeline((current) => [...current, `Understood project: ${understanding.architectureSummary}`]);
     if (memoryPreview?.conflicts.length) setBuildTimeline((current) => [...current, `Potential conflicts detected: ${memoryPreview.conflicts[0]}`]);
@@ -646,6 +721,7 @@ const Index = () => {
           changeSummary: recentChangeSummary,
           responseLanguage: intent.responseLanguage,
           intent: intent.intent,
+          followUp: followUpText,
         },
         signal: controller.signal,
       });
@@ -653,7 +729,12 @@ const Index = () => {
       const implementationPlan = planData?.plan?.implementationPlan as Record<string, unknown> | undefined;
       const planSummary = formatImplementationPlan(implementationPlan);
       if (!planSummary) throw new Error("The deployed Appigen Edge Function does not support the planning route.");
-      buildMessages = [...nextMessages, { role: "assistant", content: planSummary, timestamp: Date.now() }];
+      const planDetails = planData?.plan?.implementationPlan as { title?: unknown; explanation?: unknown } | undefined;
+      const planTitle = typeof planDetails?.title === "string" ? planDetails.title.trim().slice(0, 80) : "";
+      const planExplanation = typeof planDetails?.explanation === "string" ? planDetails.explanation.trim().slice(0, 400) : "";
+      if (planExplanation) { resolvedExplanation = planExplanation; setActivityExplanation(planExplanation); }
+      if (!editMode && planTitle && !titleManuallyEdited) { planTitleApplied = planTitle; setProjectTitle(planTitle); }
+      buildMessages = [...nextMessages, { role: "assistant", content: `Understood: ${intentSummary(intent.intent)}. I will outline the implementation plan next.`, timestamp: Date.now() }, { role: "assistant", content: planSummary, timestamp: Date.now() }];
       setMessages(buildMessages);
       setBuildTimeline((current) => [...current, "Implementation plan ready"]);
       const canResume = partialBuildRef.current?.prompt === trimmed;
@@ -702,6 +783,7 @@ const Index = () => {
               temperature: generationSettings.temperature, topP: generationSettings.topP,
               responseLanguage: intent.responseLanguage,
               intent: intent.intent,
+              followUp: followUpText,
             },
             signal: controller.signal,
           });
@@ -716,7 +798,11 @@ const Index = () => {
         },
         merge: (source, file, result) => mergeGeneratedFile(source, file.path, result.content),
         onProgress: (event, source, completedPaths) => {
-          setBuildFiles((current) => current.map((item) => item.path === event.path ? { ...item, ...event } : item));
+          setBuildFiles((current) => {
+            const next = current.map((item) => item.path === event.path ? { ...item, ...event } : item);
+            buildFilesRef.current = next;
+            return next;
+          });
           if (event.status === "generating") {
             setBuildTimeline((current) => [...current, `Creating ${event.path}`]);
             setProgressStage(`Generating ${event.path}`);
@@ -772,16 +858,21 @@ const Index = () => {
       const validationError = validateFileTree(generatedCode, requiredPaths) || validateGeneratedCode(generatedCode, !editMode);
       if (validationError) throw new Error(`The reviewed project is invalid: ${validationError}`);
       partialBuildRef.current = null;
+      let activityVersionId: string | undefined;
       if (editMode && lastCode) {
         const snapshot: LocalProjectVersion = { id: crypto.randomUUID(), code: lastCode, prompt: trimmed, createdAt: Date.now() };
-        versionsAfterBuild = [snapshot, ...versions].slice(0, 50);
+        const nextVersion: LocalProjectVersion = { id: crypto.randomUUID(), code: generatedCode, prompt: trimmed, createdAt: Date.now() };
+        versionsAfterBuild = [nextVersion, snapshot, ...versions].slice(0, 50);
         setVersions(versionsAfterBuild);
         writeLocalVersion(chatKey, snapshot);
+        writeLocalVersion(chatKey, nextVersion);
+        activityVersionId = nextVersion.id;
         if (user && projectId) {
           const { data: auth } = await supabase.auth.getUser();
           if (auth.user) {
             try {
               await createProjectVersion({ projectId, userId: auth.user.id, code: lastCode, prompt: trimmed, id: snapshot.id });
+              await createProjectVersion({ projectId, userId: auth.user.id, code: generatedCode, prompt: trimmed, id: nextVersion.id });
             } catch (versionError) {
               toast({
                 title: "Version saved locally",
@@ -797,16 +888,9 @@ const Index = () => {
       generatedPreview = true;
       runtimeIssuesRef.current = [];
       repairAttemptsRefState.current = [];
-      setLastCode(generatedCode);
-      setWorkingCode(generatedCode);
-      setDoc(buildDocFromPrompt(trimmed, generatedCode));
       const fileCount = [...generatedCode.matchAll(/^\s*\/\/\s*FILE:/gm)].length || 1;
       const validationSummary = getValidationSummary(Boolean(reviewData?.reviewSkipped), fileCount);
-      const initialQuality = buildQualityState({ code: generatedCode, prompt: trimmed, reviewFindings: aiReviewFindings, runtimeErrors: [], repairAttempts: [], previewHealth: { status: "passed", summary: "Project generated and preview updated (runtime signals pending)." } });
-      setQualityState(initialQuality);
-      const finalTitle = editMode
-        ? projectTitle !== "Untitled Project" ? projectTitle : suggestProjectTitle(trimmed)
-        : suggestProjectTitle(trimmed);
+      const finalTitle = resolveProjectTitle({ editMode, planTitle: planTitleApplied, fallback: suggestProjectTitle(trimmed), currentTitle: projectTitle });
       if (finalTitle !== projectTitle) setProjectTitle(finalTitle);
 
       const changeRecord = (editMode || baseCodeForEdit)
@@ -829,7 +913,46 @@ const Index = () => {
       });
       writeProjectMemory(projectKey, updatedMemory);
       const memoryNote = updatedMemory.conflicts.length ? `\n\nPotential decision conflicts detected (preserved for review): ${updatedMemory.conflicts.join("; ")}` : "";
-      const completedMessages = [...buildMessages, { role: "assistant" as const, content: editMode ? `Project updated. ${validationSummary}${changeRecord ? `\n\n${formatChangeRecord(changeRecord)}` : ""}${memoryNote} Your previous version is available to restore.` : `Your app is ready in Preview. ${validationSummary}`, timestamp: Date.now() }];
+      pendingBuildRef.current = { title: finalTitle, provider: buildProvider, editMode, validationSummary, ...(changeRecord ? { changeSummary: formatChangeRecord(changeRecord) } : {}), ...(memoryNote ? { memoryNote } : {}) };
+      const initialQuality = buildQualityState({
+        code: generatedCode,
+        prompt: trimmed,
+        reviewFindings: aiReviewFindings,
+        runtimeErrors: [],
+        repairAttempts: [],
+        previewHealth: { status: "running", summary: "Static/project validation passed. Awaiting live preview mount/runtime verification (pending)." },
+      });
+      setQualityState(initialQuality);
+      setPreviewRuntime({ status: "pending" });
+      setLastCode(generatedCode);
+      setWorkingCode(generatedCode);
+      setDoc(buildDocFromPrompt(trimmed, generatedCode));
+      if (!editMode) {
+        const initialVersion: LocalProjectVersion = { id: crypto.randomUUID(), code: generatedCode, prompt: trimmed, createdAt: Date.now() };
+        versionsAfterBuild = [initialVersion];
+        setVersions(versionsAfterBuild);
+        activityVersionId = initialVersion.id;
+      }
+      const activityFiles = buildFilesRef.current.length ? buildFilesRef.current : uniqueFiles.map((file) => ({ path: file.path, purpose: file.purpose, status: "completed" as const }));
+      const activityTimeline = buildTimelineRef.current;
+      const finalActivity: BuildActivity = {
+        id: activityId,
+        status: "success",
+        title: editMode ? "Updated your project" : "Built your project",
+        stage: validationSummary,
+        files: activityFiles,
+        timeline: activityTimeline,
+        startedAt: buildStartedAt,
+        endedAt: Date.now(),
+        versionId: activityVersionId,
+        provider: buildProvider,
+        validation: [validationSummary, `Validation passed for ${fileCount} source file${fileCount === 1 ? "" : "s"}`],
+        errors: [],
+      };
+      const activityMessage: ChatMessage = { role: "assistant", content: finalActivity.title, kind: "activity", title: finalActivity.title, explanation: resolvedExplanation, activity: finalActivity, timestamp: Date.now() };
+      const completedMessages = [...buildMessages, { role: "assistant" as const, content: editMode
+        ? `Project updated. ${validationSummary}${changeRecord ? `\n\n${formatChangeRecord(changeRecord)}` : ""}${memoryNote}\n\nLive preview verification: pending (awaiting successful mount). I will report runtime errors if detected. Your previous version is available to restore.`
+        : `Project generated. ${validationSummary}\n\nLive preview verification: pending (awaiting successful mount). I will report runtime errors if detected.`, timestamp: Date.now() }, activityMessage];
       setMessages(completedMessages);
       setPrompt("");
 
@@ -853,7 +976,7 @@ const Index = () => {
             const authoritative = await loadProject(savedId, uid);
             setProjectUpdatedAt(authoritative.updated_at);
             if (!editMode) {
-              const initialVersion = await createProjectVersion({ projectId: savedId, userId: uid, code: generatedCode, prompt: trimmed });
+              const initialVersion = await createProjectVersion({ projectId: savedId, userId: uid, code: generatedCode, prompt: trimmed, id: activityVersionId });
               setVersions([initialVersion]);
               writeLocalVersion(savedId, initialVersion);
             }
@@ -872,28 +995,53 @@ const Index = () => {
         }
       } else {
         setProgressStage("Saving");
+        if (!editMode && activityVersionId) {
+          const initialVersion: LocalProjectVersion = { id: activityVersionId, code: generatedCode, prompt: trimmed, createdAt: Date.now() };
+          versionsAfterBuild = [initialVersion];
+          setVersions(versionsAfterBuild);
+          writeLocalVersion(chatKey, initialVersion);
+        }
         writeProjectDraft({ projectId: null, title: finalTitle, prompt: trimmed, code: generatedCode, messages: completedMessages, versions: versionsAfterBuild, updatedAt: Date.now() });
         setBuildTimeline((current) => [...current, "Saved local project draft"]);
       }
 
-      addNotification({ kind: "build", title: "App Built Successfully", description: finalTitle });
+      addNotification({ kind: "build", title: editMode ? "Project updated" : "Project generated", description: `${finalTitle} · preview verification pending` });
       void trackAnonymousUsage("build_completed").catch((error: unknown) => console.warn("Anonymous usage telemetry could not be recorded:", error));
       saveActivity({
         kind: editMode ? "edit" : "build",
-        title: editMode ? "App updated successfully" : "App built successfully",
+        title: editMode ? "Project updated (verification pending)" : "Project generated (verification pending)",
         detail: `${finalTitle} · ${buildProvider}`,
         durationMs: Date.now() - buildStartedAt,
         promptCharacters: trimmed.length,
       });
       toast({
-        title: "✨ Build successful",
-        description: user ? `Saved: "${finalTitle}"` : `Sign in to save: "${finalTitle}"`,
+        title: editMode ? "Project updated" : "Project generated",
+        description: "Static/project validation passed. Awaiting live preview verification; errors will be reported if detected.",
       });
     } catch (err: unknown) {
       if ((err instanceof Error && err.name === "AbortError") || controller.signal.aborted) {
-        setBuildFiles((current) => current.map((file) => file.status === "generating" || file.status === "validating" ? { ...file, status: "failed", error: "Build stopped by user" } : file));
-        setMessages((current) => [...current, { role: "assistant", content: `Build stopped. Completed files are kept and this prompt can resume safely.`, timestamp: Date.now() }]);
-        toast({ title: "Build stopped", description: "Your prompt is still here; you can try again." });
+        const stoppedFiles = buildFilesRef.current.map((file) => file.status === "generating" || file.status === "validating" || file.status === "queued" || file.status === "retrying" ? { ...file, status: "failed" as const, error: "Stopped by user" } : file);
+        buildFilesRef.current = stoppedFiles;
+        setBuildFiles(stoppedFiles);
+        const stoppedSummary = `${stoppedFiles.filter((file) => file.status === "completed").length}/${stoppedFiles.length} files completed`;
+        const stoppedActivity: BuildActivity = {
+          id: activityId,
+          status: "stopped",
+          title: "Stopped by user",
+          stage: `${stoppedSummary}; remaining files were not generated.`,
+          files: stoppedFiles,
+          timeline: [...buildTimelineRef.current, "Stopped by user"],
+          startedAt: buildStartedAt,
+          endedAt: Date.now(),
+          provider: buildProvider,
+          validation: [],
+          errors: [],
+        };
+        setMessages((current) => [...current,
+          { role: "assistant", content: `Build stopped by you. ${stoppedSummary}. Completed files are kept and this prompt can resume safely.`, timestamp: Date.now() },
+          { role: "assistant", content: stoppedActivity.title, kind: "activity", title: stoppedActivity.title, explanation: resolvedExplanation, activity: stoppedActivity, timestamp: Date.now() },
+        ]);
+        toast({ title: "Build stopped", description: `Stopped after ${stoppedSummary}. Your prompt is still here; you can try again.` });
         return;
       }
       setBuildFiles((current) => current.map((file) => file.status === "generating" || file.status === "validating" ? { ...file, status: "failed", error: err instanceof Error ? err.message : "Generation failed" } : file));
@@ -907,7 +1055,25 @@ const Index = () => {
       const msg = staleGenerator
         ? `The deployed Appigen Edge Function is outdated or returned a generic project. Deploy the latest function before building again. Your prompt and current preview were kept unchanged.${errorMessage.includes("generated project is invalid") ? ` Validation: ${errorMessage.replace("The generated project is invalid: ", "")}` : ""}`
         : errorMessage;
-      setMessages((current) => [...current, { role: "assistant", content: `Build failed: ${msg}`, timestamp: Date.now() }]);
+      const failedFiles = buildFilesRef.current.map((file) => file.status === "generating" || file.status === "validating" || file.status === "queued" || file.status === "retrying" ? { ...file, status: "failed" as const, error: file.error ?? msg } : file);
+      buildFilesRef.current = failedFiles;
+      const failedActivity: BuildActivity = {
+        id: activityId,
+        status: "error",
+        title: "Build unsuccessful",
+        stage: msg,
+        files: failedFiles,
+        timeline: [...buildTimelineRef.current, `Failed: ${msg}`],
+        startedAt: buildStartedAt,
+        endedAt: Date.now(),
+        provider: buildProvider,
+        validation: [],
+        errors: [msg],
+      };
+      setMessages((current) => [...current,
+        { role: "assistant", content: `Build failed: ${msg}`, timestamp: Date.now() },
+        { role: "assistant", content: failedActivity.title, kind: "activity", title: failedActivity.title, explanation: resolvedExplanation, activity: failedActivity, timestamp: Date.now() },
+      ]);
       toast({ title: staleGenerator ? "Generator update required" : "Build failed", description: msg, variant: "destructive" });
     } finally {
       abortRef.current = null;
@@ -915,6 +1081,12 @@ const Index = () => {
       setIsGeneratingApp(false);
       setProgressStage("Understanding request");
       if (!generatedPreview && !lastCode) setMobileStudioTab("chat");
+      // Return the caret to the prompt once the build settles, even if the
+      // workspace layout remounted the chat panel during generation.
+      window.setTimeout(() => {
+        const desktop = window.matchMedia("(min-width: 768px)").matches;
+        if (desktop || mobileStudioTab === "chat") promptInputRef.current?.focus();
+      }, 0);
     }
   };
 
@@ -976,6 +1148,34 @@ const Index = () => {
     }
     toast({ title: "Version restored" });
   };
+
+  const resolveActivityCode = useCallback((versionId: string) =>
+    versions.find((version) => version.id === versionId)?.code
+    ?? readLocalVersionsForProject(chatKey).find((version) => version.id === versionId)?.code
+    ?? null, [versions, chatKey]);
+
+  const previewActivity = (activity: BuildActivity) => {
+    const code = activity.versionId ? resolveActivityCode(activity.versionId) : null;
+    if (!code) {
+      toast({ title: "Preview unavailable", description: "The source snapshot for this activity is no longer stored.", variant: "destructive" });
+      return;
+    }
+    setDoc(buildDocFromPrompt(activity.stage || projectTitle, code));
+    setMobileStudioTab("preview");
+  };
+
+  const restoreActivityVersion = (versionId: string) => {
+    const version = versions.find((item) => item.id === versionId)
+      ?? readLocalVersionsForProject(chatKey).find((item) => item.id === versionId);
+    if (!version) {
+      toast({ title: "Version not found", description: "This activity's snapshot is no longer available.", variant: "destructive" });
+      return;
+    }
+    restoreVersion(version);
+  };
+
+  const updateMessage = (timestamp: number, patch: Partial<ChatMessage>) =>
+    setMessages((current) => current.map((message) => message.timestamp === timestamp ? { ...message, ...patch } : message));
 
   const resetDeletedProject = () => {
     clearLocalVersions(chatKey);
@@ -1092,16 +1292,10 @@ const Index = () => {
   };
 
   const isDesktop = () => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches;
-  const openSidebarPeek = () => {
-    if (!isDesktop() || sidebarPinned) return;
-    if (peekCloseTimer.current) window.clearTimeout(peekCloseTimer.current);
-    setSidebarPeek(true);
-  };
-  const scheduleCloseSidebarPeek = () => {
-    if (sidebarPinned) return;
-    if (peekCloseTimer.current) window.clearTimeout(peekCloseTimer.current);
-    peekCloseTimer.current = window.setTimeout(() => setSidebarPeek(false), 180);
-  };
+
+
+  useEffect(() => { buildFilesRef.current = buildFiles; }, [buildFiles]);
+  useEffect(() => { buildTimelineRef.current = buildTimeline; }, [buildTimeline]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1112,12 +1306,17 @@ const Index = () => {
       const isTypingTarget = tag === "input" || tag === "textarea" || tag === "select" || Boolean(target?.isContentEditable);
       if (isTypingTarget) return;
       e.preventDefault();
-      if (isDesktop()) setSidebarPinned((p) => !p);
-      else setMobileSidebarOpen((o) => !o);
+      if (!isDesktop()) {
+        setMobileSidebarOpen((open) => !open);
+      } else if (hasAppWorkspace) {
+        setSidebarOverlayOpen((open) => !open);
+      } else {
+        setSidebarPinned((pinned) => !pinned);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [hasAppWorkspace]);
 
   if (!authReady || (user && accountProjectLoading)) {
     return (
@@ -1140,10 +1339,14 @@ const Index = () => {
           progressStage={progressStage}
           pinned={sidebarPinned}
           onPinnedChange={setSidebarPinned}
-          peek={sidebarPeek}
-          onPeekChange={setSidebarPeek}
-          onPeekEnter={openSidebarPeek}
-          onPeekScheduleClose={scheduleCloseSidebarPeek}
+          hidden={sidebarHidden}
+          onHiddenChange={(hidden) => {
+            setSidebarHidden(hidden);
+            if (hidden) setSidebarPinned(false);
+          }}
+          overlayOpen={sidebarOverlayOpen}
+          onOverlayOpenChange={setSidebarOverlayOpen}
+          canHide={hasAppWorkspace}
           mobileOpen={mobileSidebarOpen}
           onMobileOpenChange={setMobileSidebarOpen}
         />
@@ -1151,21 +1354,22 @@ const Index = () => {
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <header className="relative z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-3 sm:px-6 backdrop-blur-xl">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-              <button
-                onClick={() => {
-                  if (isDesktop()) setSidebarPinned((p) => !p);
-                  else setMobileSidebarOpen(true);
-                }}
-                onMouseEnter={openSidebarPeek}
-                onMouseLeave={scheduleCloseSidebarPeek}
-                onFocus={openSidebarPeek}
-                onBlur={scheduleCloseSidebarPeek}
-                aria-label="Toggle workspace sidebar"
-                title="Workspace sidebar ([)"
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
+              {(!isDesktop() || hasAppWorkspace) && (
+                <button
+                  onClick={() => {
+                    if (!isDesktop()) {
+                      setMobileSidebarOpen(true);
+                      return;
+                    }
+                    setSidebarOverlayOpen(true);
+                  }}
+                  aria-label="Open sidebar"
+                  title="Open sidebar ([)"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground"
+                >
+                  <Menu className="h-5 w-5" />
+                </button>
+              )}
               {view === "studio" ? (
                 <h1 className="max-w-[18ch] sm:max-w-[40ch] truncate font-display text-sm sm:text-base font-semibold text-foreground">{projectTitle}</h1>
               ) : (
@@ -1241,13 +1445,23 @@ const Index = () => {
                         buildTimeline={buildTimeline}
                         messages={messages}
                         hasCode={Boolean(lastCode)}
+                        workingCode={workingCode}
+                        inputRef={promptInputRef}
+                        activityStartedAt={activityStartedAt}
+                        activityExplanation={activityExplanation}
+                        resolveActivityCode={resolveActivityCode}
+                        onPreviewActivity={previewActivity}
+                        onRestoreActivity={restoreActivityVersion}
+                        onMessageFeedback={(timestamp, feedback) => updateMessage(timestamp, { feedback })}
+                        onToggleBookmark={(timestamp) => setMessages((current) => current.map((message) => message.timestamp === timestamp ? { ...message, bookmarked: !message.bookmarked } : message))}
+                        onRetryBuild={() => void handleBuild()}
                       />
                     </section>
                   ) : (
                     <>
-                      <ResizablePanelGroup direction="horizontal" className="hidden min-h-0 flex-1 lg:flex">
-                        <ResizablePanel defaultSize={42} minSize={28} className="min-w-0">
-                          <section className="flex h-full min-h-0 min-w-0 flex-col overflow-y-auto border-r border-border/60">
+                      <ResizablePanelGroup direction="horizontal" autoSaveId="appigen-studio-split" className="hidden min-h-0 flex-1 lg:flex">
+                        <ResizablePanel defaultSize={30} minSize={22} maxSize={40} className="min-w-0">
+                          <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-r border-border/60">
                             <PromptPanel
                               prompt={prompt}
                               onPromptChange={handlePromptChange}
@@ -1261,11 +1475,21 @@ const Index = () => {
                               buildTimeline={buildTimeline}
                               messages={messages}
                               hasCode={Boolean(lastCode)}
+                              workingCode={workingCode}
+                              inputRef={promptInputRef}
+                              activityStartedAt={activityStartedAt}
+                              activityExplanation={activityExplanation}
+                              resolveActivityCode={resolveActivityCode}
+                              onPreviewActivity={previewActivity}
+                              onRestoreActivity={restoreActivityVersion}
+                              onMessageFeedback={(timestamp, feedback) => updateMessage(timestamp, { feedback })}
+                              onToggleBookmark={(timestamp) => setMessages((current) => current.map((message) => message.timestamp === timestamp ? { ...message, bookmarked: !message.bookmarked } : message))}
+                              onRetryBuild={() => void handleBuild()}
                             />
                           </section>
                         </ResizablePanel>
                         <ResizableHandle withHandle className="bg-border/60" />
-                        <ResizablePanel defaultSize={58} minSize={32} className="min-w-0">
+                        <ResizablePanel defaultSize={70} minSize={50} className="min-w-0">
                           <section className="flex h-full min-h-0 min-w-0 flex-1">
                             <PreviewPanel
                               isBuilding={isBuilding}
@@ -1279,6 +1503,7 @@ const Index = () => {
                               onClearVersions={() => void clearVersions()}
                               onManualFix={manualFix}
                               fixing={manualFixing}
+                              onPreviewRuntime={handlePreviewRuntime}
                               onCodeChange={(newCode) => {
                                 lastReportedRef.current = "";
                                 isRepairingRef.current = false;
@@ -1313,7 +1538,7 @@ const Index = () => {
                         </ResizablePanel>
                       </ResizablePanelGroup>
                       <div className="flex min-h-0 flex-1 flex-col lg:hidden">
-                        <section className={cn("min-h-0 min-w-0 overflow-y-auto border-b border-border/60", mobileStudioTab === "chat" ? "flex flex-1 flex-col" : "hidden")}>
+                        <section className={cn("min-h-0 min-w-0 overflow-hidden border-b border-border/60", mobileStudioTab === "chat" ? "flex flex-1 flex-col" : "hidden")}>
                           <PromptPanel
                             prompt={prompt}
                             onPromptChange={handlePromptChange}
@@ -1327,6 +1552,16 @@ const Index = () => {
                             buildTimeline={buildTimeline}
                             messages={messages}
                             hasCode={Boolean(lastCode)}
+                            workingCode={workingCode}
+                            inputRef={promptInputRef}
+                            activityStartedAt={activityStartedAt}
+                            activityExplanation={activityExplanation}
+                            resolveActivityCode={resolveActivityCode}
+                            onPreviewActivity={previewActivity}
+                            onRestoreActivity={restoreActivityVersion}
+                            onMessageFeedback={(timestamp, feedback) => updateMessage(timestamp, { feedback })}
+                            onToggleBookmark={(timestamp) => setMessages((current) => current.map((message) => message.timestamp === timestamp ? { ...message, bookmarked: !message.bookmarked } : message))}
+                            onRetryBuild={() => void handleBuild()}
                           />
                         </section>
                         <section className={cn("min-h-0 min-w-0 flex-1", mobileStudioTab === "preview" ? "flex" : "hidden")}>
@@ -1342,6 +1577,7 @@ const Index = () => {
                             onClearVersions={() => void clearVersions()}
                             onManualFix={manualFix}
                             fixing={manualFixing}
+                            onPreviewRuntime={handlePreviewRuntime}
                             onCodeChange={(newCode) => {
                               lastReportedRef.current = "";
                               isRepairingRef.current = false;

@@ -127,7 +127,7 @@ export function runStaticQualityChecks(code: string, prompt = ""): QualityCheck[
   checks.push({ id: "structure", label: "Project structure", category: "structure", status: structure.files.length ? "passed" : "failed", summary: `${structure.files.length} source file(s) detected`, details: structure.files.slice(0, 20) });
 
   const validationError = validateGeneratedCode(code, false);
-  checks.push({ id: "validation", label: "Project validation", category: "validation", status: validationError ? "failed" : "passed", summary: validationError || "Syntax brackets, required entry/export, local imports, and package constraints passed (deterministic checks).", evidence: validationError || undefined });
+  checks.push({ id: "validation", label: "Project validation", category: "validation", status: validationError ? "failed" : "passed", summary: validationError || "Syntax brackets, required entry/export, local imports/exports, and package constraints passed (deterministic checks).", evidence: validationError || undefined });
 
   // per-file validation details
   const files = projectFiles(code);

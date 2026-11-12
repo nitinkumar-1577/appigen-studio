@@ -1,4 +1,4 @@
-export const PROVIDER_NAMES = ["groq", "deepseek", "openrouter", "gemini", "openai", "nvidia"] as const;
+export const PROVIDER_NAMES = ["lovable", "groq", "deepseek", "openrouter", "gemini", "openai", "nvidia"] as const;
 export const ACTIVE_PROVIDER_NAMES = PROVIDER_NAMES;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
@@ -31,6 +31,18 @@ export interface ProviderConfig {
 }
 
 export const PROVIDER_CATALOG: Record<ProviderName, ProviderConfig> = {
+  lovable: {
+    name: "lovable",
+    label: "Lovable AI",
+    secretNames: ["LOVABLE_API_KEY"],
+    baseUrl: "https://ai.gateway.lovable.dev/v1",
+    models: [
+      { id: "google/gemini-3.7-flash", label: "Gemini 3.7 Flash", default: true },
+      { id: "openai/gpt-5.5", label: "GPT-5.5" },
+    ],
+    supportsModelListing: true,
+    protocol: "openai",
+  },
   groq: {
     name: "groq",
     label: "Groq",
@@ -95,8 +107,10 @@ export const PROVIDER_CATALOG: Record<ProviderName, ProviderConfig> = {
   },
 };
 
+export const DEFAULT_PROVIDER: ProviderName = "lovable";
+
 export function getProvider(value: unknown): ProviderName {
-  return PROVIDER_NAMES.includes(value as ProviderName) ? value as ProviderName : "groq";
+  return PROVIDER_NAMES.includes(value as ProviderName) ? value as ProviderName : DEFAULT_PROVIDER;
 }
 
 export function getProviderConfig(provider: ProviderName): ProviderConfig {

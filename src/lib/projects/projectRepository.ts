@@ -56,10 +56,12 @@ export const loadProject = async (projectId: string, userId: string): Promise<St
     code: Object.keys(fileMap).length && !parsedCode ? formatFileMarkers(fileMap) : data.code,
     files,
     messages: Array.isArray(data.messages)
-      ? data.messages.filter((entry): entry is ChatMessage =>
-        typeof entry === "object" && entry !== null && !Array.isArray(entry) &&
-        (entry.role === "user" || entry.role === "assistant") &&
-        typeof entry.content === "string" && typeof entry.timestamp === "number")
+      ? (data.messages as unknown[]).filter((entry): entry is ChatMessage => {
+        if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return false;
+        const message = entry as Record<string, unknown>;
+        return (message.role === "user" || message.role === "assistant")
+          && typeof message.content === "string" && typeof message.timestamp === "number";
+      })
       : [],
   };
 };

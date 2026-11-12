@@ -10,7 +10,6 @@ import {
   Save,
   Sparkles,
   Trash2,
-  MousePointerClick,
   AlertTriangle,
   X,
 } from "lucide-react";
@@ -34,10 +33,7 @@ interface PreviewPanelProps {
   onClearVersions: () => void;
   onManualFix: (issue?: string) => void;
   fixing: boolean;
-  quality?: QualityState | null;
-  onRunQuality?: () => void;
-  qualityRunning?: boolean;
-  onRollbackRepair?: (attempt: RepairAttempt) => void;
+  onPreviewRuntime?: (event: { kind: "ready" | "error"; message?: string; stack?: string; errorKind?: string }) => void;
 }
 
 type Tab = "preview" | "code" | "versions";
@@ -54,15 +50,6 @@ interface PreviewErrorState {
   kind: string;
   message: string;
   stack?: string;
-}
-
-interface SelectedElement {
-  tag: string;
-  id: string;
-  className: string;
-  text: string;
-  path: string;
-  styles: Record<string, string>;
 }
 
 const buildTree = (appCode: string): FileNode => {
@@ -131,89 +118,13 @@ const FileTreeItem = ({
   );
 };
 
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function applyVisualEdit(source: string, selectedPath: string, element: SelectedElement, patch: { text?: string; style?: { prop: string; value: string } }): { code: string; file: string } | { error: string } {
-  const parsed = parseFileMarkers(source);
-  const files = parsed?.files ?? { [selectedPath]: source };
-  const candidates = [selectedPath, "src/App.tsx", "src/App.jsx", ...Object.keys(files)].filter((p, i, arr) => files[p] && arr.indexOf(p) === i);
-
-  const tryInFile = (path: string): string | null => {
-    const content = files[path];
-    if (!content) return null;
-    if (patch.text !== undefined) {
-      const needle = element.text.trim();
-      if (!needle || needle.length < 2 || needle.length > 80) return null;
-      // avoid replacing in obviously wrong contexts by requiring it appears as JSX text/attribute value
-      const patterns = [
-        new RegExp(`(>\\s*)${escapeRegExp(needle)}(\\s*<)`),
-        new RegExp(`(["'\`])${escapeRegExp(needle)}\\1`),
-      ];
-      for (const re of patterns) {
-        const m = re.exec(content);
-        if (m) return content.slice(0, m.index) + m[0].replace(needle, patch.text) + content.slice(m.index + m[0].length);
-      }
-      // fallback: unique plain occurrence
-      const idx = content.indexOf(needle);
-      if (idx !== -1 && content.indexOf(needle, idx + needle.length) === -1) {
-        return content.slice(0, idx) + patch.text + content.slice(idx + needle.length);
-      }
-      return null;
-    }
-    if (patch.style) {
-      const { prop, value } = patch.style;
-      if (!value.trim()) return null;
-      const classToken = element.className.split(/\s+/).find((c) => c && c.length > 2);
-      if (classToken) {
-        // try to inject/replace inline style in a tag that contains this class token
-        const tagRe = new RegExp(`(<${element.tag}\\b[^>]*\\bclassName=["'\`][^"'\`]*\\b${escapeRegExp(classToken)}\\b[^"'\`]*["'\`][^>]*)(>)`);
-        const tm = tagRe.exec(content);
-        if (tm) {
-          const tag = tm[1];
-          if (/style=\{\{[^}]*\}\}/.test(tag)) {
-            const updatedTag = tag.replace(/style=\{\{([^}]*)\}\}/, (_m, inner) => {
-              const cleaned = inner.replace(new RegExp(`${prop}\\s*:\\s*[^,}]+,?\\s*`), "").replace(/,\s*$/, "");
-              const sep = cleaned.trim() ? ", " : "";
-              return `style={{ ${cleaned.trim()}${sep}${prop}: "${value}" }}`;
-            });
-            return content.slice(0, tm.index) + updatedTag + tm[2] + content.slice(tm.index + tm[0].length);
-          }
-          return content.slice(0, tm.index) + `${tag} style={{ ${prop}: "${value}" }}${tm[2]}` + content.slice(tm.index + tm[0].length);
-        }
-      }
-      return null;
-    }
-    return null;
-  };
-
-  for (const path of candidates) {
-    const updated = tryInFile(path);
-    if (updated != null && updated !== files[path]) {
-      if (parsed) return { code: formatFileMarkers({ ...files, [path]: updated }), file: path };
-      return { code: updated, file: path };
-    }
-  }
-  return { error: "Could not safely map this element to source. Edit the related file in Code view." };
-}
-
-function formatFileMarkers(files: Record<string, string>): string {
-  return Object.entries(files).map(([path, content]) => `// FILE: ${path}\n${content}`).join("\n\n");
-}
-
-export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onCodeChange, versions, onRestoreVersion, onDeleteVersion, onClearVersions, onManualFix, fixing }: PreviewPanelProps) => {
+export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onCodeChange, versions, onRestoreVersion, onDeleteVersion, onClearVersions, onManualFix, fixing, onPreviewRuntime }: PreviewPanelProps) => {
   const [tab, setTab] = useState<Tab>("preview");
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const handleSaveRef = useRef<() => void>(() => {});
   const [previewError, setPreviewError] = useState<PreviewErrorState | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
-  const [inspectMode, setInspectMode] = useState(false);
-  const [selectedElement, setSelectedElement] = useState<SelectedElement | null>(null);
-  const [visualText, setVisualText] = useState("");
-  const [visualStyleProp, setVisualStyleProp] = useState("color");
-  const [visualStyleValue, setVisualStyleValue] = useState("");
 
   const explorerCode = workingCode ?? code;
   const tree = useMemo(() => buildTree(explorerCode || "// Build an app to see generated code here"), [explorerCode]);
@@ -245,7 +156,6 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
   useEffect(() => {
     setPreviewError(null);
     setPreviewReady(false);
-    setSelectedElement(null);
   }, [doc, isBuilding]);
 
   // listen for preview runtime messages
@@ -257,39 +167,45 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
       if (kind === "ready") {
         setPreviewReady(true);
         setPreviewError((prev) => (prev?.kind === "blank" ? null : prev));
+        onPreviewRuntime?.({ kind: "ready" });
       } else if (["error", "promise", "compile", "render", "blank", "console"].includes(kind)) {
-        setPreviewError({ kind, message: String(data.message || "Preview error"), stack: typeof data.stack === "string" ? data.stack : undefined });
-      } else if (kind === "visual-select" && data.element && typeof data.element === "object") {
-        const el = data.element as SelectedElement;
-        setSelectedElement(el);
-        setVisualText(el.text || "");
-      } else if (kind === "inspect-mode") {
-        setInspectMode(Boolean(data.enabled));
+        const msg = String(data.message || "Preview error");
+        const stack = typeof data.stack === "string" ? data.stack : undefined;
+        setPreviewError({ kind, message: msg, stack });
+        if (["error", "promise", "compile", "render", "blank"].includes(kind)) {
+          onPreviewRuntime?.({ kind: "error", errorKind: kind, message: msg, stack });
+        }
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
-
-  useEffect(() => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try { win.postMessage({ __appigenCmd: "inspect", enabled: inspectMode }, "*"); } catch { /* ignore */ }
-  }, [inspectMode, previewReady, doc]);
+  }, [onPreviewRuntime]);
 
   const previewKey = useMemo(() => `${doc.length}-${doc.slice(0, 96)}`, [doc]);
   const handleRefresh = () => {
     setPreviewError(null);
     setPreviewReady(false);
   };
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const handleFullscreen = async () => {
     try {
-      if (!iframeRef.current?.requestFullscreen) return;
-      await iframeRef.current.requestFullscreen();
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+      const el = viewportRef.current;
+      if (!el?.requestFullscreen) return;
+      await el.requestFullscreen();
     } catch {
       toast({ title: "Fullscreen unavailable", description: "Your browser blocked fullscreen for this preview.", variant: "destructive" });
     }
   };
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
 
   const handleSave = () => {
     if (isBuilding || !onCodeChange || !currentFile) return;
@@ -304,24 +220,10 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
   };
   handleSaveRef.current = handleSave;
 
-  const applyVisual = (patch: { text?: string; style?: { prop: string; value: string } }) => {
-    if (!selectedElement || !onCodeChange || !explorerCode) {
-      toast({ title: "Visual edit unavailable", description: "Select an element and ensure code is available.", variant: "destructive" });
-      return;
-    }
-    const result = applyVisualEdit(explorerCode, selectedPath, selectedElement, patch);
-    if ("error" in result) {
-      toast({ title: "Safe fallback", description: result.error });
-      return;
-    }
-    onCodeChange(result.code);
-    toast({ title: "Applied to source", description: `Updated ${result.file} and refreshed preview.` });
-  };
-
   const showFrame = Boolean(code) || isBuilding;
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col p-3 sm:p-5 lg:pl-0">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col p-2 sm:p-3 lg:pl-0">
       <div className="glass-strong flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl shadow-elevated">
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-surface/60 px-3 py-2">
           <div className="flex items-center rounded-lg border border-border/60 bg-background/40 p-0.5">
@@ -345,20 +247,6 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
           </div>
 
           <div className="ml-auto flex items-center gap-1">
-            {tab === "preview" && code && (
-              <button
-                onClick={() => setInspectMode((v) => !v)}
-                className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold transition-smooth",
-                  inspectMode ? "border-primary/50 bg-primary/15 text-primary" : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
-                )}
-                title="Select elements in preview for visual editing"
-                aria-pressed={inspectMode}
-              >
-                <MousePointerClick className="h-3.5 w-3.5" />
-                Select
-              </button>
-            )}
             {tab === "code" && (
               <button
                 onClick={handleSave}
@@ -397,8 +285,8 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
                   <button onClick={() => setPreviewError(null)} className="rounded p-0.5 text-muted-foreground hover:text-foreground" aria-label="Dismiss preview error"><X className="h-3.5 w-3.5" /></button>
                 </div>
               )}
-              <div ref={viewportRef} className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-2 sm:p-3">
-                <div className="relative flex h-full min-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-[#0b0d14] shadow-soft">
+              <div ref={viewportRef} className={cn("relative flex min-h-0 flex-1 items-center justify-center overflow-auto", isFullscreen ? "bg-[#0b0d14] p-0" : "p-2 sm:p-3")}>
+                <div className={cn("relative flex h-full w-full items-center justify-center overflow-hidden bg-[#0b0d14]", isFullscreen ? "min-h-0 rounded-none border-0 shadow-none" : "min-h-[260px] rounded-xl border border-border shadow-soft")}>
                   {!showFrame && !isBuilding && <PreviewEmptyState />}
                   {showFrame && (
                     <div className="relative h-full w-full">
@@ -408,7 +296,7 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
                         title="AppiGen Sandbox Preview"
                         srcDoc={doc}
                         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-same-origin allow-downloads"
-                        className="h-full w-full rounded-lg border-0 bg-background"
+                        className={cn("h-full w-full border-0 bg-background", !isFullscreen && "rounded-lg")}
                       />
                       {(isBuilding || (!previewReady && code)) && (
                         <div className="pointer-events-none absolute inset-0 flex items-end justify-center p-4">
@@ -420,62 +308,18 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
                     </div>
                   )}
                   {isBuilding && !code && <PreviewEmptyState loading />}
-                </div>
-              </div>
-              {inspectMode && code && (
-                <div className="border-t border-border/60 bg-background/60 p-3 text-xs">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-semibold text-foreground">Visual selection</span>
-                    <span className="text-[11px] text-muted-foreground">Click an element in the preview to inspect. If mapping is ambiguous, edit in Code view.</span>
-                  </div>
-                  {!selectedElement ? (
-                    <p className="text-muted-foreground">No element selected yet.</p>
-                  ) : (
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <div className="space-y-1 rounded-lg border border-border/60 bg-secondary/20 p-2.5">
-                        <div><span className="text-muted-foreground">Tag:</span> <code>&lt;{selectedElement.tag}&gt;</code></div>
-                        {selectedElement.id ? <div><span className="text-muted-foreground">ID:</span> <code>#{selectedElement.id}</code></div> : null}
-                        {selectedElement.className ? <div className="truncate"><span className="text-muted-foreground">Class:</span> <code>{selectedElement.className}</code></div> : null}
-                        <div className="truncate"><span className="text-muted-foreground">Path:</span> <code>{selectedElement.path || "(unavailable)"}</code></div>
-                        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 pt-1 text-[11px] text-muted-foreground">
-                          <span>color: {selectedElement.styles.color}</span>
-                          <span>bg: {selectedElement.styles.backgroundColor}</span>
-                          <span>font: {selectedElement.styles.fontSize}/{selectedElement.styles.fontWeight}</span>
-                          <span>align: {selectedElement.styles.textAlign}</span>
-                        </div>
-                      </div>
-                      <div className="space-y-2 rounded-lg border border-border/60 bg-secondary/20 p-2.5">
-                        <label className="block text-[11px] font-medium text-muted-foreground">Text content</label>
-                        <div className="flex gap-2">
-                          <input value={visualText} onChange={(e) => setVisualText(e.target.value)} className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1.5 text-xs" placeholder={selectedElement.text ? "Edit text" : "No text content"} />
-                          <Button size="sm" variant="secondary" onClick={() => applyVisual({ text: visualText })} disabled={!visualText.trim() || !selectedElement.text}>Apply text</Button>
-                        </div>
-                        <label className="block text-[11px] font-medium text-muted-foreground">Style / layout (inline)</label>
-                        <div className="flex flex-wrap gap-2">
-                          <select value={visualStyleProp} onChange={(e) => setVisualStyleProp(e.target.value)} className="rounded-md border border-border bg-background px-2 py-1.5 text-xs">
-                            {[
-                              ["color", "Text color"],
-                              ["backgroundColor", "Background"],
-                              ["fontSize", "Font size"],
-                              ["fontWeight", "Font weight"],
-                              ["padding", "Padding"],
-                              ["margin", "Margin"],
-                              ["textAlign", "Text align"],
-                              ["borderRadius", "Radius"],
-                              ["width", "Width"],
-                              ["height", "Height"],
-                            ].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                          </select>
-                          <input value={visualStyleValue} onChange={(e) => setVisualStyleValue(e.target.value)} className="min-w-[120px] flex-1 rounded-md border border-border bg-background px-2 py-1.5 text-xs" placeholder="e.g. #2563eb, 16px, center" />
-                          <Button size="sm" variant="secondary" onClick={() => applyVisual({ style: { prop: visualStyleProp, value: visualStyleValue } })} disabled={!visualStyleValue.trim()}>Apply style</Button>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground">Applies to matching source when confidently identifiable; otherwise reports a safe fallback.</p>
-                      </div>
-                    </div>
+                  {isFullscreen && (
+                    <button
+                      onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); }}
+                      className="absolute right-3 top-3 z-10 rounded-lg border border-white/15 bg-[#171923]/95 px-3 py-1.5 text-[11px] font-semibold text-white/85 shadow-xl backdrop-blur transition hover:bg-[#1f2230]"
+                      aria-label="Exit fullscreen preview"
+                      title="Exit fullscreen (Esc)"
+                    >
+                      Exit fullscreen
+                    </button>
                   )}
                 </div>
-              )}
-            </div>
+              </div>            </div>
           )}
 
           {tab === "code" && (

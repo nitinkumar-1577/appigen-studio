@@ -73,6 +73,28 @@ describe("Appigen v126 provider and review behavior", () => {
       expect(providerRequestBody("gemini", body)).toMatchObject({ generationConfig: { maxOutputTokens: 1234 } });
   });
 
+  it("sends Lovable requests through the OpenAI-compatible gateway shape", () => {
+    const body = { messages: [], max_completion_tokens: 1234, reasoning_effort: "low", include_reasoning: false };
+    const lovableBody = providerRequestBody("lovable", body);
+    expect(lovableBody).toMatchObject({ max_tokens: 1234, stream: false });
+    expect(lovableBody).not.toHaveProperty("max_completion_tokens");
+    expect(lovableBody).not.toHaveProperty("reasoning_effort");
+    expect(lovableBody).not.toHaveProperty("include_reasoning");
+    expect(outputTokenBudget("lovable", 9000)).toBe(12000);
+  });
+
+  it("prefers the managed Lovable provider during automatic fallback", () => {
+    expect(providerFallbackOrder({
+      lovableKey: "lovable",
+      groqKey: "groq",
+      geminiKey: "gemini",
+    }, "groq")).toEqual(["groq", "lovable", "gemini"]);
+    expect(providerFallbackOrder({
+      lovableKey: "lovable",
+      groqKey: "groq",
+    }, "lovable")).toEqual(["lovable", "groq"]);
+  });
+
   it("tries the selected configured provider before alternatives", () => {
     expect(providerFallbackOrder({
       groqKey: "groq",

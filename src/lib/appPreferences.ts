@@ -1,4 +1,6 @@
 export const GENERATION_MODELS = [
+  "google/gemini-3.7-flash",
+  "openai/gpt-5.5",
   "openai/gpt-oss-20b",
   "openai/gpt-oss-120b",
   "deepseek-flash",
@@ -8,9 +10,10 @@ export const GENERATION_MODELS = [
   "gpt-4o-mini",
   "mistralai/mistral-large-4-1t-a52b",
 ] as const;
-export const AI_PROVIDERS = ["groq", "deepseek", "openrouter", "gemini", "openai", "nvidia"] as const;
+export const AI_PROVIDERS = ["lovable", "groq", "deepseek", "openrouter", "gemini", "openai", "nvidia"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 export const PROVIDER_MODELS: Record<AiProvider, readonly GenerationSettings["model"][]> = {
+  lovable: ["google/gemini-3.7-flash", "openai/gpt-5.5"],
   groq: ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
   deepseek: ["deepseek-flash", "deepseek-v4-pro"],
   openrouter: ["openai/gpt-4o-mini"],
@@ -51,6 +54,14 @@ export interface ActivityEntry {
   promptCharacters?: number;
 }
 
+export const DEFAULT_PROVIDER: AiProvider = "lovable";
+
+export function providerLabel(provider: AiProvider): string {
+  if (provider === "lovable") return "Lovable AI";
+  if (provider === "nvidia") return "NVIDIA NIM";
+  return provider.charAt(0).toUpperCase() + provider.slice(1);
+}
+
 export function modelsForProvider(provider: AiProvider): readonly GenerationSettings["model"][] {
   return PROVIDER_MODELS[provider];
 }
@@ -64,7 +75,7 @@ export const DEFAULT_SYSTEM_INSTRUCTIONS =
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: "dark",
-  provider: "groq",
+  provider: "lovable",
   model: GENERATION_MODELS[0],
   density: "Comfortable",
   autoDraft: true,
@@ -72,7 +83,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
 };
 
 export const DEFAULT_GENERATION_SETTINGS: GenerationSettings = {
-  provider: "groq",
+  provider: "lovable",
   model: GENERATION_MODELS[0],
   systemInstructions: DEFAULT_SYSTEM_INSTRUCTIONS,
   temperature: 0.7,
@@ -94,7 +105,7 @@ export function readAppPreferences(): AppPreferences {
   return {
     ...parsed,
     theme: ["dark", "light", "system"].includes(parsed.theme) ? parsed.theme : "dark",
-    provider: AI_PROVIDERS.includes(parsed.provider) ? parsed.provider : "groq",
+    provider: AI_PROVIDERS.includes(parsed.provider) ? parsed.provider : DEFAULT_PROVIDER,
     model: GENERATION_MODELS.includes(parsed.model) ? parsed.model : DEFAULT_PREFERENCES.model,
     density: ["Comfortable", "Compact", "Spacious"].includes(parsed.density) ? parsed.density : "Comfortable",
   };
@@ -114,7 +125,7 @@ export function readGenerationSettings(): GenerationSettings {
   const parsed = readObject<GenerationSettings>(GENERATION_KEY, DEFAULT_GENERATION_SETTINGS);
   return {
     ...parsed,
-    provider: AI_PROVIDERS.includes(parsed.provider) ? parsed.provider : "groq",
+    provider: AI_PROVIDERS.includes(parsed.provider) ? parsed.provider : DEFAULT_PROVIDER,
     model: GENERATION_MODELS.includes(parsed.model) ? parsed.model : DEFAULT_GENERATION_SETTINGS.model,
     systemInstructions: typeof parsed.systemInstructions === "string"
       ? parsed.systemInstructions.slice(0, 4000)

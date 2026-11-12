@@ -27,17 +27,17 @@ describe("AppiGen preferences", () => {
     expect(localStorage.getItem("appigen.generation-settings.v1")).not.toContain("API_KEY");
   });
 
-  it("migrates missing or invalid providers to Groq", () => {
+  it("migrates missing or invalid providers to Lovable AI", () => {
     localStorage.setItem("appigen.preferences.v1", JSON.stringify({ model: "openai/gpt-oss-20b" }));
     localStorage.setItem("appigen.generation-settings.v1", JSON.stringify({ model: "openai/gpt-oss-20b" }));
 
-    expect(readAppPreferences().provider).toBe("groq");
-    expect(readGenerationSettings().provider).toBe("groq");
+    expect(readAppPreferences().provider).toBe("lovable");
+    expect(readGenerationSettings().provider).toBe("lovable");
 
     localStorage.setItem("appigen.preferences.v1", JSON.stringify({ provider: "invalid" }));
     localStorage.setItem("appigen.generation-settings.v1", JSON.stringify({ provider: "invalid" }));
-    expect(readAppPreferences().provider).toBe("groq");
-    expect(readGenerationSettings().provider).toBe("groq");
+    expect(readAppPreferences().provider).toBe("lovable");
+    expect(readGenerationSettings().provider).toBe("lovable");
   });
 
   it("applies system theme as dark while applying the selected density", () => {
