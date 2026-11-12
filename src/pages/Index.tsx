@@ -1279,10 +1279,6 @@ const Index = () => {
                               onClearVersions={() => void clearVersions()}
                               onManualFix={manualFix}
                               fixing={manualFixing}
-                              quality={qualityState}
-                              onRunQuality={() => void runQualityChecks()}
-                              qualityRunning={qualityRunning}
-                              onRollbackRepair={(attempt) => void rollbackRepairAttempt(attempt)}
                               onCodeChange={(newCode) => {
                                 lastReportedRef.current = "";
                                 isRepairingRef.current = false;
@@ -1346,10 +1342,6 @@ const Index = () => {
                             onClearVersions={() => void clearVersions()}
                             onManualFix={manualFix}
                             fixing={manualFixing}
-                            quality={qualityState}
-                            onRunQuality={() => void runQualityChecks()}
-                            qualityRunning={qualityRunning}
-                            onRollbackRepair={(attempt) => void rollbackRepairAttempt(attempt)}
                             onCodeChange={(newCode) => {
                               lastReportedRef.current = "";
                               isRepairingRef.current = false;
