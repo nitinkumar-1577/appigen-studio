@@ -91,3 +91,20 @@ describe("follow-up resolution", () => {
     expect(named.referencesPrevious).toBe(true);
   });
 });
+
+describe("vague new-app prompts", () => {
+  it("asks for clarification when there is no target or context", async () => {
+    const { isVagueNewAppPrompt } = await import("./conversationIntelligence");
+    expect(isVagueNewAppPrompt("bnao isko")).toBe(true);
+    expect(isVagueNewAppPrompt("design karo")).toBe(true);
+    expect(isVagueNewAppPrompt("build it")).toBe(true);
+    expect(isVagueNewAppPrompt("")).toBe(false);
+  });
+
+  it("does not block prompts that name a product", async () => {
+    const { isVagueNewAppPrompt } = await import("./conversationIntelligence");
+    expect(isVagueNewAppPrompt("Mere liye ek expense tracker banao")).toBe(false);
+    expect(isVagueNewAppPrompt("Build a todo app with categories")).toBe(false);
+    expect(isVagueNewAppPrompt("Isko professional banao")).toBe(true);
+  });
+});

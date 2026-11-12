@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { AlertCircle, Bookmark, CheckCircle2, ChevronRight, Clock, Copy, Eye, FileCode2, Info, Link2, ListChecks, LoaderCircle, Maximize2, Minimize2, MoreHorizontal, RotateCcw, Sparkles, Paperclip, Mic, Download, Send, ThumbsDown, ThumbsUp } from "lucide-react";
+import { AlertCircle, Bookmark, CheckCircle2, ChevronRight, Clock, Copy, Eye, FileCode2, Info, Link2, ListChecks, LoaderCircle, MoreHorizontal, RotateCcw, Sparkles, Paperclip, Mic, Download, Send, ThumbsDown, ThumbsUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -254,8 +254,6 @@ export const PromptPanel = ({ onBuild, onDownload, onStop, onNewProject, isBuild
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now());
-  const [panelFullscreen, setPanelFullscreen] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
   const isChatActive = hasCode || isBuilding || messages.length > 0;
 
   useEffect(() => {
@@ -264,27 +262,6 @@ export const PromptPanel = ({ onBuild, onDownload, onStop, onNewProject, isBuild
     return () => window.clearInterval(timer);
   }, [isBuilding]);
 
-  useEffect(() => {
-    const onChange = () => setPanelFullscreen(document.fullscreenElement === panelRef.current);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
-
-  const togglePanelFullscreen = () => {
-    const target = panelRef.current;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.().catch(() => undefined);
-      return;
-    }
-    const request = target?.requestFullscreen;
-    if (!request) {
-      toast({ title: "Fullscreen isn't supported", description: "This browser blocked panel fullscreen." });
-      return;
-    }
-    void Promise.resolve(request.call(target)).catch((error: unknown) => {
-      toast({ title: "Could not expand the panel", description: error instanceof Error ? error.message : "Unknown error" });
-    });
-  };
 
   useEffect(() => () => {
     recRef.current?.abort?.();
@@ -446,7 +423,7 @@ export const PromptPanel = ({ onBuild, onDownload, onStop, onNewProject, isBuild
   };
 
   return (
-    <div ref={panelRef} className={cn("flex h-full min-h-0 flex-col gap-3 p-3 sm:p-4", panelFullscreen && "bg-background p-4 sm:p-6")}>
+    <div className="flex h-full min-h-0 flex-col gap-3 p-3 sm:p-4">
       <input ref={fileRef} type="file" hidden onChange={handleFile} accept=".txt,.md,.json,.csv,.html,.css,.js,.ts,.tsx,.jsx" />
 
       {isChatActive && (
@@ -457,7 +434,6 @@ export const PromptPanel = ({ onBuild, onDownload, onStop, onNewProject, isBuild
               <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{hasCode ? "Project chat" : "Build progress"}</span>
             </div>
             <div className="flex items-center gap-1">
-              <button type="button" onClick={togglePanelFullscreen} className={ICON_BUTTON} aria-label={panelFullscreen ? "Exit fullscreen chat" : "Fullscreen chat panel"} title={panelFullscreen ? "Exit fullscreen chat" : "Fullscreen chat panel"}>{panelFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}</button>
               {hasCode && <Button variant="ghost" size="sm" onClick={onDownload} title="Download project ZIP"><Download className="mr-1 h-3.5 w-3.5" /> .zip</Button>}
               <Button variant="ghost" size="sm" disabled={isBuilding} onClick={onNewProject}>New project</Button>
             </div>

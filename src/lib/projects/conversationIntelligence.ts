@@ -183,3 +183,16 @@ export function resolveFollowUp(prompt: string, context: FollowUpContext): Follo
     previousFileContext: context.lastAssistantMessage?.trim().slice(0, 600) || null,
   };
 }
+
+const APP_NOUN = /\b(app|application|website|web ?site|page|screen|game|dashboard|store|shop|portfolio|blog|tracker|chat|tool|calculator|todo|expense|report|system|portal|platform|site|landing|form|login|signup)\b/i;
+const VAGUE_REFERENCE = /(?:^|\b)(?:isko|usko|isey|ise|this|that|it)\b[\s!.,]*(?:bnao|banao|banado|bna|build|create|make|design|develop|generate|implement)\b|\b(?:build|create|make|design|bnao|banao|banado|bna|develop|generate|implement)\b[\s!.,]*(?:isko|usko|isey|ise|this|that|it|ye|wo)\b/i;
+
+export function isVagueNewAppPrompt(prompt: string): boolean {
+  const text = prompt.trim();
+  if (!text) return false;
+  const words = text.split(/\s+/).filter(Boolean);
+  if (APP_NOUN.test(text)) return false;
+  if (/(?:^|\b)(?:isko|usko|isey|ise|this|that|it)\b/i.test(text)) return true;
+  if (VAGUE_REFERENCE.test(text) && words.length <= 6) return true;
+  return words.length <= 2 && /\b(build|create|make|design|bnao|banao|banado|bna|develop|generate)\b/i.test(text);
+}

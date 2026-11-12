@@ -228,6 +228,25 @@ function validateCrossFileImports(path: string, content: string, files: Map<stri
 }
 
 
+function findPlaceholderFile(files: Map<string, string>): string | null {
+  for (const [path, content] of files) {
+    if (!/\.(tsx|jsx)$/.test(path)) continue;
+    if (!/^src\/(?:pages|components)\//.test(path)) continue;
+    const stripped = stripCommentsAndStrings(content)
+      .replace(/^\s*import\s[^;\n]*;?/gm, "")
+      .replace(/^\s*export\s+(?:default\s+)?(?:type|interface)\s[^\n]*/gm, "")
+      .replace(/\bexport\s+default\s+/g, "")
+      .replace(/\bexport\s+/g, "")
+      .trim();
+    const jsxElements = (stripped.match(/<[A-Za-z][\w.]*/g) ?? []).length;
+    const placeholderCue = /(?:TODO|FIXME|lorem ipsum|coming soon|generated app|your content here)/i.test(content);
+    if ((jsxElements === 0 && (placeholderCue || stripped.length < 40)) || (placeholderCue && jsxElements <= 1)) {
+      return `Generated file ${path} is an empty placeholder with no real UI.`;
+    }
+  }
+  return null;
+}
+
 export function validateGeneratedCode(source: string, requireArchitecture = false): string | null {
   if (!source.trim()) return "The AI returned empty source code.";
   if (/^\s*[#*]\s*FILE:/mi.test(source)) {
@@ -297,5 +316,7 @@ export function validateGeneratedCode(source: string, requireArchitecture = fals
   if (!/\bexport\s+default\b|\bexport\s*\{[^}]*\bdefault\b[^}]*\}/s.test(entry)) {
     return `${entryPath} must default-export the root App component.`;
   }
+  const placeholder = findPlaceholderFile(files);
+  if (placeholder) return placeholder;
   return null;
 }

@@ -9,7 +9,6 @@ import {
   Settings,
   Palette,
   LoaderCircle,
-  PanelLeft,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -43,21 +42,18 @@ interface SidebarProps {
   progressStage: string;
   /** Desktop: user-controlled pinned/expanded state (in-flow). */
   pinned: boolean;
-  onPinnedChange: (pinned: boolean) => void;
   /** Desktop: fully hide the in-flow sidebar (Lovable-style workspace mode). */
   hidden: boolean;
-  onHiddenChange: (hidden: boolean) => void;
   /** Desktop: show the sidebar as an overlay opened from the header tab. */
   overlayOpen: boolean;
   onOverlayOpenChange: (open: boolean) => void;
   /** Desktop: allow hiding the in-flow sidebar (only inside an app workspace). */
-  canHide?: boolean;
   /** Mobile: responsive drawer state. */
   mobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
 }
 
-export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpenPricing, isBuilding, progressStage, pinned, onPinnedChange, hidden, onHiddenChange, overlayOpen, onOverlayOpenChange, canHide = false, mobileOpen, onMobileOpenChange }: SidebarProps) => {
+export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpenPricing, isBuilding, progressStage, pinned, hidden, overlayOpen, onOverlayOpenChange, mobileOpen, onMobileOpenChange }: SidebarProps) => {
   const { accent, setAccent } = useApp();
 
   useEffect(() => {
@@ -107,27 +103,6 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
             </button>
           ) : null}
         </div>
-
-        {!mobile && !pinned && canHide && (
-          <div className="space-y-1 px-3 pb-2">
-            <button
-              onClick={() => onPinnedChange(true)}
-              aria-label="Open sidebar"
-              title="Open sidebar ([)"
-              className="flex h-10 w-full items-center justify-center rounded-xl text-muted-foreground transition-smooth hover:bg-sidebar-accent/60 hover:text-foreground"
-            >
-              <PanelLeft className="h-5 w-5" />
-            </button>
-            <button
-              onClick={() => onHiddenChange(true)}
-              aria-label="Hide sidebar"
-              title="Hide sidebar"
-              className="flex h-9 w-full items-center justify-center rounded-xl text-muted-foreground transition-smooth hover:bg-sidebar-accent/60 hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
 
         <nav className="flex-1 px-3 py-2">
           <ul className="space-y-1">

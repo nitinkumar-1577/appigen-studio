@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ImperativePanelGroupHandle } from "react-resizable-panels";
 import { Sidebar, type ViewKey } from "@/components/appigen/Sidebar";
 import { PromptPanel } from "@/components/appigen/PromptPanel";
 import { PreviewPanel } from "@/components/appigen/PreviewPanel";
@@ -36,9 +37,40 @@ import { detectConflicts, formatMemoryForPrompt, updateProjectMemory } from "@/l
 import { clearProjectVersions, createProjectVersion, deleteProject, deleteProjectVersion, loadProject, loadProjectVersions, persistActivity, persistProject, subscribeToProjectSync } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
 import { trackAnonymousUsage } from "@/lib/telemetry";
-import { analyzeIntent, intentSummary, resolveFollowUp, responseLanguageInstruction } from "@/lib/projects/conversationIntelligence";
+import { analyzeIntent, intentSummary, isVagueNewAppPrompt, resolveFollowUp, responseLanguageInstruction } from "@/lib/projects/conversationIntelligence";
 import { createActivityId, type BuildActivity } from "@/lib/projects/conversationActivity";
 import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, emptyQualityState, finalizeRepairAttempt, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, type CheckStatus, type QualityState, type RepairAttempt, type RuntimeIssue } from "@/lib/projects/qualityEngine";
+
+const SPLIT_STORAGE_KEY = "appigen.studio.split.v1";
+const DEFAULT_SPLIT_RATIO = 30;
+const clampSplitRatio = (value: number) => Math.min(45, Math.max(20, Math.round(value)));
+export const shouldAutoHideSidebar = (isGenerating: boolean, wasGenerating: boolean) => isGenerating && !wasGenerating;
+
+export const requiresClarification = (prompt: string, hasExistingCode: boolean) => !hasExistingCode && isVagueNewAppPrompt(prompt);
+
+const CLARIFY_NEW_APP = "I can build that, but I need one more detail first: what should the app or page be? For example a todo app, an expense tracker, or a landing page, and who it is for. Tell me that and I will start building.";
+
+export function resolveSplitDrop(layout: number[], startLayout: number[], lastRatio: number): number[] {
+  const [chat, preview] = layout;
+  if (chat <= 6) return [0, 100];
+  if (preview <= 6) return [100, 0];
+  const ratio = clampSplitRatio(chat);
+  if (startLayout.length === 2 && (startLayout[0] <= 6 || startLayout[1] <= 6)) {
+    const restored = clampSplitRatio(lastRatio);
+    return [restored, 100 - restored];
+  }
+  return [ratio, 100 - ratio];
+}
+
+const readSplitRatio = () => {
+  try {
+    const value = Number(localStorage.getItem(SPLIT_STORAGE_KEY));
+    if (Number.isFinite(value) && value >= 20 && value <= 45) return value;
+  } catch {
+    // Storage may be unavailable; fall back to the default split.
+  }
+  return DEFAULT_SPLIT_RATIO;
+};
 
 const VIEW_TITLES: Record<ViewKey, string> = {
   studio: "",
@@ -157,6 +189,10 @@ const Index = () => {
   const [sidebarPinned, setSidebarPinned] = useState(true);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
+  const [splitRatio, setSplitRatio] = useState(readSplitRatio);
+  const splitGroupRef = useRef<ImperativePanelGroupHandle>(null);
+  const lastSplitRatioRef = useRef(splitRatio);
+  const dragStartLayoutRef = useRef<number[]>([]);
   const [activityStartedAt, setActivityStartedAt] = useState<number | undefined>(undefined);
   const [activityExplanation, setActivityExplanation] = useState<string | undefined>(undefined);
   const buildFilesRef = useRef<BuildFileProgress[]>([]);
@@ -173,21 +209,17 @@ const Index = () => {
   const promptActivityTimer = useRef<number | undefined>(undefined);
 
   const hasAppWorkspace = isGeneratingApp || Boolean(lastCode);
-  const hadAppWorkspaceRef = useRef(false);
+  const wasGeneratingRef = useRef(false);
   useEffect(() => {
-    if (hasAppWorkspace && !hadAppWorkspaceRef.current) {
-      // Lovable-style workspace: once an app exists the sidebar steps aside
-      // and a top-left tab reopens it as an overlay.
+    // Only an actual build/edit steps the sidebar aside. Questions, explanations,
+    // planning and normal conversation keep it visible.
+    if (shouldAutoHideSidebar(isGeneratingApp, wasGeneratingRef.current)) {
       setSidebarPinned(false);
       setSidebarHidden(true);
       setSidebarOverlayOpen(false);
-    } else if (!hasAppWorkspace) {
-      setSidebarPinned(true);
-      setSidebarHidden(false);
-      setSidebarOverlayOpen(false);
     }
-    hadAppWorkspaceRef.current = hasAppWorkspace;
-  }, [hasAppWorkspace]);
+    wasGeneratingRef.current = isGeneratingApp;
+  }, [isGeneratingApp]);
 
   const navigateView = (next: ViewKey) => {
     setView(next);
@@ -498,7 +530,12 @@ const Index = () => {
     refreshQuality({ runtimeErrors: runtimeIssuesRef.current, previewStatus: "error", previewSummary: `Preview runtime ${kind}: ${msg}` });
     if (["error", "promise", "compile", "render", "blank"].includes(kind)) {
       setBuildTimeline((current) => [...current, `Preview ${kind}: ${msg.slice(0, 120)}`]);
-      // notify; autonomous repair effect also listens but this path ensures parent state is authoritative
+      if (pendingBuildRef.current) {
+        setMessages((current) => current.map((message, index) => {
+          if (index !== current.length - 1 || message.role !== "assistant" || !message.content.includes("Live preview verification: pending")) return message;
+          return { ...message, content: message.content.replace(/Live preview verification: pending[^\n]*/g, `Live preview verification: failed (${kind}: ${msg.slice(0, 160)}).`) };
+        }));
+      }
     }
   };
 
@@ -578,7 +615,8 @@ const Index = () => {
     isRepairingRef.current = false;
     const intent = analyzeIntent(trimmed, { hasExistingProject: Boolean(lastCode) });
     const editMode = Boolean(lastCode) && !isNewAppPrompt(trimmed);
-    const questionMode = !intent.shouldBuild;
+    const clarifyFirst = requiresClarification(trimmed, Boolean(lastCode));
+    const questionMode = !intent.shouldBuild || clarifyFirst;
     const generationSettings = readGenerationSettings();
     const buildStartedAt = Date.now();
     const activityId = createActivityId();
@@ -595,6 +633,15 @@ const Index = () => {
     let buildMessages = nextMessages;
     let versionsAfterBuild = versions;
     setMessages(nextMessages);
+    if (clarifyFirst) {
+      setMessages([...nextMessages, { role: "assistant", content: CLARIFY_NEW_APP, timestamp: Date.now() }]);
+      setPrompt("");
+      setActivityStartedAt(undefined);
+      setActivityExplanation(undefined);
+      setBuildTimeline([]);
+      toast({ title: "Add a little detail", description: "Name the app or page you want and I will start building." });
+      return;
+    }
     if (!editMode) {
       versionsAfterBuild = [];
       setVersions([]);
@@ -1293,6 +1340,49 @@ const Index = () => {
 
   const isDesktop = () => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches;
 
+  const toggleSidebar = () => {
+    if (!isDesktop()) {
+      setMobileSidebarOpen((open) => !open);
+      return;
+    }
+    if (hasAppWorkspace) {
+      setSidebarOverlayOpen((open) => !open);
+      return;
+    }
+    if (sidebarHidden) {
+      setSidebarHidden(false);
+      setSidebarPinned(true);
+      return;
+    }
+    setSidebarHidden(true);
+  };
+
+  const persistSplitRatio = (value: number) => {
+    const clamped = clampSplitRatio(value);
+    lastSplitRatioRef.current = clamped;
+    setSplitRatio(clamped);
+    try {
+      localStorage.setItem(SPLIT_STORAGE_KEY, String(clamped));
+    } catch {
+      // Split persistence is best-effort when storage is unavailable.
+    }
+  };
+
+  const handleSplitLayout = (layout: number[]) => {
+    const [chat, preview] = layout;
+    if (chat > 6 && preview > 6) persistSplitRatio(chat);
+  };
+
+  const handleSplitDragging = (dragging: boolean) => {
+    const group = splitGroupRef.current;
+    if (!group) return;
+    if (dragging) {
+      dragStartLayoutRef.current = group.getLayout();
+      return;
+    }
+    group.setLayout(resolveSplitDrop(group.getLayout(), dragStartLayoutRef.current, lastSplitRatioRef.current));
+  };
+
 
   useEffect(() => { buildFilesRef.current = buildFiles; }, [buildFiles]);
   useEffect(() => { buildTimelineRef.current = buildTimeline; }, [buildTimeline]);
@@ -1310,13 +1400,16 @@ const Index = () => {
         setMobileSidebarOpen((open) => !open);
       } else if (hasAppWorkspace) {
         setSidebarOverlayOpen((open) => !open);
+      } else if (sidebarHidden) {
+        setSidebarHidden(false);
+        setSidebarPinned(true);
       } else {
-        setSidebarPinned((pinned) => !pinned);
+        setSidebarHidden(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasAppWorkspace]);
+  }, [hasAppWorkspace, sidebarHidden]);
 
   if (!authReady || (user && accountProjectLoading)) {
     return (
@@ -1338,15 +1431,9 @@ const Index = () => {
           isBuilding={isBuilding}
           progressStage={progressStage}
           pinned={sidebarPinned}
-          onPinnedChange={setSidebarPinned}
           hidden={sidebarHidden}
-          onHiddenChange={(hidden) => {
-            setSidebarHidden(hidden);
-            if (hidden) setSidebarPinned(false);
-          }}
           overlayOpen={sidebarOverlayOpen}
           onOverlayOpenChange={setSidebarOverlayOpen}
-          canHide={hasAppWorkspace}
           mobileOpen={mobileSidebarOpen}
           onMobileOpenChange={setMobileSidebarOpen}
         />
@@ -1354,22 +1441,14 @@ const Index = () => {
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <header className="relative z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-3 sm:px-6 backdrop-blur-xl">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-              {(!isDesktop() || hasAppWorkspace) && (
-                <button
-                  onClick={() => {
-                    if (!isDesktop()) {
-                      setMobileSidebarOpen(true);
-                      return;
-                    }
-                    setSidebarOverlayOpen(true);
-                  }}
-                  aria-label="Open sidebar"
-                  title="Open sidebar ([)"
-                  className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground"
-                >
-                  <Menu className="h-5 w-5" />
-                </button>
-              )}
+              <button
+                onClick={toggleSidebar}
+                aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+                title={sidebarHidden ? "Show sidebar ([)" : "Hide sidebar ([)"}
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
               {view === "studio" ? (
                 <h1 className="max-w-[18ch] sm:max-w-[40ch] truncate font-display text-sm sm:text-base font-semibold text-foreground">{projectTitle}</h1>
               ) : (
@@ -1459,8 +1538,8 @@ const Index = () => {
                     </section>
                   ) : (
                     <>
-                      <ResizablePanelGroup direction="horizontal" autoSaveId="appigen-studio-split" className="hidden min-h-0 flex-1 lg:flex">
-                        <ResizablePanel defaultSize={30} minSize={22} maxSize={40} className="min-w-0">
+                      <ResizablePanelGroup ref={splitGroupRef} direction="horizontal" className="hidden min-h-0 flex-1 lg:flex" onLayout={handleSplitLayout}>
+                        <ResizablePanel id="studio-chat" order={1} defaultSize={splitRatio} minSize={0} collapsedSize={0} collapsible className="min-w-0">
                           <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-r border-border/60">
                             <PromptPanel
                               prompt={prompt}
@@ -1488,8 +1567,8 @@ const Index = () => {
                             />
                           </section>
                         </ResizablePanel>
-                        <ResizableHandle withHandle className="bg-border/60" />
-                        <ResizablePanel defaultSize={70} minSize={50} className="min-w-0">
+                        <ResizableHandle withHandle onDragging={handleSplitDragging} className="w-1.5 bg-border/70 transition-colors hover:bg-primary/50" />
+                        <ResizablePanel id="studio-preview" order={2} defaultSize={100 - splitRatio} minSize={0} collapsedSize={0} collapsible className="min-w-0">
                           <section className="flex h-full min-h-0 min-w-0 flex-1">
                             <PreviewPanel
                               isBuilding={isBuilding}

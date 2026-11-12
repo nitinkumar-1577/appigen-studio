@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, resolveProjectTitle } from "./Index";
+import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, requiresClarification, resolveProjectTitle, resolveSplitDrop, shouldAutoHideSidebar } from "./Index";
 
 describe("Index startup state", () => {
   it("starts every fresh Studio session as a clean Untitled Project", () => {
@@ -67,5 +67,49 @@ describe("studio split divider", () => {
     expect(screen.getByText("Chat")).toBeInTheDocument();
     expect(screen.getByText("Preview")).toBeInTheDocument();
     expect(screen.getByRole("separator")).toBeInTheDocument();
+  });
+});
+
+describe("divider full-panel control", () => {
+  it("collapses the preview when the divider is dragged to the far right", () => {
+    expect(resolveSplitDrop([98, 2], [30, 70], 30)).toEqual([100, 0]);
+  });
+
+  it("collapses the chat when the divider is dragged to the far left", () => {
+    expect(resolveSplitDrop([2, 98], [30, 70], 30)).toEqual([0, 100]);
+  });
+
+  it("keeps a normal drag position and clamps it to safe bounds", () => {
+    expect(resolveSplitDrop([40, 60], [30, 70], 30)).toEqual([40, 60]);
+    expect(resolveSplitDrop([60, 40], [30, 70], 30)).toEqual([45, 55]);
+  });
+
+  it("restores the last proportion when expanding a collapsed panel", () => {
+    expect(resolveSplitDrop([80, 20], [0, 100], 38)).toEqual([38, 62]);
+    expect(resolveSplitDrop([20, 80], [100, 0], 24)).toEqual([24, 76]);
+  });
+});
+
+describe("sidebar auto-hide rules", () => {
+  it("keeps the sidebar visible during conversation, questions and planning", () => {
+    expect(shouldAutoHideSidebar(false, false)).toBe(false);
+    expect(shouldAutoHideSidebar(false, true)).toBe(false);
+  });
+
+  it("collapses the sidebar only when a real build or edit starts", () => {
+    expect(shouldAutoHideSidebar(true, false)).toBe(true);
+    expect(shouldAutoHideSidebar(true, true)).toBe(false);
+  });
+});
+
+describe("vague prompt gating", () => {
+  it("asks for detail before building a brand new app from a placeholder prompt", () => {
+    expect(requiresClarification("bnao isko", false)).toBe(true);
+    expect(requiresClarification("design karo", false)).toBe(true);
+  });
+
+  it("lets concrete new-app prompts and edits proceed", () => {
+    expect(requiresClarification("Mere liye ek expense tracker banao", false)).toBe(false);
+    expect(requiresClarification("Isko professional banao", true)).toBe(false);
   });
 });

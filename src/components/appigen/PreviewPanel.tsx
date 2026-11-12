@@ -3,7 +3,6 @@ import {
   Code2,
   Eye,
   RefreshCw,
-  Maximize2,
   Folder,
   FolderOpen,
   FileCode2,
@@ -186,27 +185,6 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
     setPreviewError(null);
     setPreviewReady(false);
   };
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const handleFullscreen = async () => {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-        return;
-      }
-      const el = viewportRef.current;
-      if (!el?.requestFullscreen) return;
-      await el.requestFullscreen();
-    } catch {
-      toast({ title: "Fullscreen unavailable", description: "Your browser blocked fullscreen for this preview.", variant: "destructive" });
-    }
-  };
-
-  useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onFs);
-    return () => document.removeEventListener("fullscreenchange", onFs);
-  }, []);
-
   const handleSave = () => {
     if (isBuilding || !onCodeChange || !currentFile) return;
     try {
@@ -265,9 +243,6 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
             <button onClick={handleRefresh} className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground" title="Reload preview" aria-label="Reload preview">
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
-            <button onClick={handleFullscreen} className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground" title="Fullscreen" aria-label="Fullscreen preview">
-              <Maximize2 className="h-3.5 w-3.5" />
-            </button>
           </div>
         </div>
 
@@ -285,8 +260,8 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
                   <button onClick={() => setPreviewError(null)} className="rounded p-0.5 text-muted-foreground hover:text-foreground" aria-label="Dismiss preview error"><X className="h-3.5 w-3.5" /></button>
                 </div>
               )}
-              <div ref={viewportRef} className={cn("relative flex min-h-0 flex-1 items-center justify-center overflow-auto", isFullscreen ? "bg-[#0b0d14] p-0" : "p-2 sm:p-3")}>
-                <div className={cn("relative flex h-full w-full items-center justify-center overflow-hidden bg-[#0b0d14]", isFullscreen ? "min-h-0 rounded-none border-0 shadow-none" : "min-h-[260px] rounded-xl border border-border shadow-soft")}>
+              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-2 sm:p-3">
+                <div className="relative flex h-full min-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-[#0b0d14] shadow-soft">
                   {!showFrame && !isBuilding && <PreviewEmptyState />}
                   {showFrame && (
                     <div className="relative h-full w-full">
@@ -296,7 +271,7 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
                         title="AppiGen Sandbox Preview"
                         srcDoc={doc}
                         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-same-origin allow-downloads"
-                        className={cn("h-full w-full border-0 bg-background", !isFullscreen && "rounded-lg")}
+                        className="h-full w-full rounded-lg border-0 bg-background"
                       />
                       {(isBuilding || (!previewReady && code)) && (
                         <div className="pointer-events-none absolute inset-0 flex items-end justify-center p-4">
@@ -308,16 +283,6 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
                     </div>
                   )}
                   {isBuilding && !code && <PreviewEmptyState loading />}
-                  {isFullscreen && (
-                    <button
-                      onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); }}
-                      className="absolute right-3 top-3 z-10 rounded-lg border border-white/15 bg-[#171923]/95 px-3 py-1.5 text-[11px] font-semibold text-white/85 shadow-xl backdrop-blur transition hover:bg-[#1f2230]"
-                      aria-label="Exit fullscreen preview"
-                      title="Exit fullscreen (Esc)"
-                    >
-                      Exit fullscreen
-                    </button>
-                  )}
                 </div>
               </div>            </div>
           )}

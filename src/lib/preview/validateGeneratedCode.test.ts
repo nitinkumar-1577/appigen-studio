@@ -152,3 +152,33 @@ ReactDOM.createRoot(document.getElementById("root")).render(<App />);`))
       .toBeNull();
   });
 });
+
+describe("placeholder detection", () => {
+  it("rejects components that render an empty shell", () => {
+    const source = `// FILE: src/App.tsx
+import "./styles.css";
+import Home from "./pages/Home";
+export default function App() { return <Home />; }
+
+// FILE: src/styles.css
+body { margin: 0; }
+
+// FILE: src/pages/Home.tsx
+export default function Home() { return null; }`;
+    expect(validateGeneratedCode(source, true)).toContain("empty placeholder");
+  });
+
+  it("rejects files with only placeholder copy", () => {
+    const source = `// FILE: src/App.tsx
+import "./styles.css";
+import Home from "./pages/Home";
+export default function App() { return <Home />; }
+
+// FILE: src/styles.css
+body { margin: 0; }
+
+// FILE: src/pages/Home.tsx
+export default function Home() { const title = "Your content here"; return <main>{title}</main>; }`;
+    expect(validateGeneratedCode(source, true)).toContain("empty placeholder");
+  });
+});
