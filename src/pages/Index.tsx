@@ -147,10 +147,10 @@ const Index = () => {
   const [manualFixing, setManualFixing] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const previousUserRef = useRef(false);
-  const [workspaceSidebarOpen, setWorkspaceSidebarOpen] = useState(() => {
-    const hasProject = Boolean(initialState.projectId || initialState.code);
-    return !hasProject;
-  });
+  const [sidebarPinned, setSidebarPinned] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarPeek, setSidebarPeek] = useState(false);
+  const peekCloseTimer = useRef<number | undefined>(undefined);
   const [mobileStudioTab, setMobileStudioTab] = useState<"chat" | "preview">(initialState.mobileTab);
   const [qualityState, setQualityState] = useState<QualityState>(emptyQualityState());
   const [qualityRunning, setQualityRunning] = useState(false);
@@ -160,11 +160,6 @@ const Index = () => {
   const promptActivityTimer = useRef<number | undefined>(undefined);
 
   const navigateView = (next: ViewKey) => {
-    if (next === "studio") {
-      // Keep sidebar state as-is for studio navigation unless caller specifies; opening project flows collapse explicitly.
-    } else {
-      setWorkspaceSidebarOpen(true);
-    }
     setView(next);
   };
 
@@ -940,7 +935,7 @@ const Index = () => {
     if (!window.confirm("Start a new project? Your current chat and code will be cleared.")) return;
     abortRef.current?.abort();
     if (chatKey === "local:current") clearLocalVersions(chatKey);
-    setProjectId(null); setProjectTitle("Untitled Project"); setTitleManuallyEdited(false); setPrompt(""); setLastCode(null); setWorkingCode(null); setChangeBaseCode(null); setBuildFiles([]); setBuildTimeline([]); partialBuildRef.current = null; setMessages([]); setVersions([]); runtimeIssuesRef.current = []; repairAttemptsRefState.current = []; setQualityState(emptyQualityState()); setDoc(buildDocFromPrompt("")); setView("studio"); setMobileStudioTab("chat"); setIsGeneratingApp(false); setWorkspaceSidebarOpen(true); discardProjectDraft();
+    setProjectId(null); setProjectTitle("Untitled Project"); setTitleManuallyEdited(false); setPrompt(""); setLastCode(null); setWorkingCode(null); setChangeBaseCode(null); setBuildFiles([]); setBuildTimeline([]); partialBuildRef.current = null; setMessages([]); setVersions([]); runtimeIssuesRef.current = []; repairAttemptsRefState.current = []; setQualityState(emptyQualityState()); setDoc(buildDocFromPrompt("")); setView("studio"); setMobileStudioTab("chat"); setIsGeneratingApp(false); discardProjectDraft();
   };
 
   const snapshotCode = async (code: string | null, action: string) => {
@@ -1004,7 +999,6 @@ const Index = () => {
     setView("studio");
     setMobileStudioTab("chat");
     setIsGeneratingApp(false);
-    setWorkspaceSidebarOpen(true);
   };
 
   const deleteVersion = async (version: LocalProjectVersion) => {
@@ -1106,11 +1100,37 @@ const Index = () => {
     );
   }
 
-  const sidebarOverlay = view === "studio" && (Boolean(projectId) || Boolean(lastCode) || isGeneratingApp || messages.length > 0);
+  const isDesktop = () => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches;
+  const openSidebarPeek = () => {
+    if (!isDesktop() || sidebarPinned) return;
+    if (peekCloseTimer.current) window.clearTimeout(peekCloseTimer.current);
+    setSidebarPeek(true);
+  };
+  const scheduleCloseSidebarPeek = () => {
+    if (sidebarPinned) return;
+    if (peekCloseTimer.current) window.clearTimeout(peekCloseTimer.current);
+    peekCloseTimer.current = window.setTimeout(() => setSidebarPeek(false), 180);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "[") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const isTypingTarget = tag === "input" || tag === "textarea" || tag === "select" || Boolean(target?.isContentEditable);
+      if (isTypingTarget) return;
+      e.preventDefault();
+      if (isDesktop()) setSidebarPinned((p) => !p);
+      else setMobileSidebarOpen((o) => !o);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      <div className="flex flex-1 overflow-hidden">
+      <div className="relative flex flex-1 overflow-hidden">
         <Sidebar
           active={view}
           onChange={navigateView}
@@ -1119,21 +1139,29 @@ const Index = () => {
           onOpenPricing={() => setPricingOpen(true)}
           isBuilding={isBuilding}
           progressStage={progressStage}
-          overlay={sidebarOverlay}
-          open={workspaceSidebarOpen}
-          onOpenChange={setWorkspaceSidebarOpen}
+          pinned={sidebarPinned}
+          onPinnedChange={setSidebarPinned}
+          peek={sidebarPeek}
+          onPeekChange={setSidebarPeek}
+          mobileOpen={mobileSidebarOpen}
+          onMobileOpenChange={setMobileSidebarOpen}
         />
 
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <header className="relative z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-3 sm:px-6 backdrop-blur-xl">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <button
-                onClick={() => setWorkspaceSidebarOpen(true)}
-                aria-label="Open workspace navigation"
-                className={cn(
-                  "flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground",
-                  !sidebarOverlay && "md:hidden",
-                )}
+                onClick={() => {
+                  if (isDesktop()) setSidebarPinned((p) => !p);
+                  else setMobileSidebarOpen(true);
+                }}
+                onMouseEnter={openSidebarPeek}
+                onMouseLeave={scheduleCloseSidebarPeek}
+                onFocus={openSidebarPeek}
+                onBlur={scheduleCloseSidebarPeek}
+                aria-label="Toggle workspace sidebar"
+                title="Workspace sidebar ([)"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground"
               >
                 <Menu className="h-5 w-5" />
               </button>
@@ -1396,7 +1424,6 @@ const Index = () => {
                       setQualityState(buildQualityState({ code: project.code || "", prompt: project.prompt || "" }));
                       setDoc(buildDocFromPrompt(project.prompt, project.code));
                       setView("studio");
-                      setWorkspaceSidebarOpen(false);
                       setMobileStudioTab("preview");
                       toast({ title: "Project loaded", description: project.title });
                     } catch (error) {
@@ -1406,7 +1433,7 @@ const Index = () => {
                 }}
               />
             )}
-            {view === "templates" && <TemplatesPage onNavigate={navigateView} onUseTemplate={(templatePrompt) => { handlePromptChange(templatePrompt); setView("studio"); setWorkspaceSidebarOpen(true); }} />}
+            {view === "templates" && <TemplatesPage onNavigate={navigateView} onUseTemplate={(templatePrompt) => { handlePromptChange(templatePrompt); setView("studio"); }} />}
             {view === "api" && <ApiSettingsPage />}
             {view === "backend" && <BackendDeployPage projectId={projectId} projectTitle={projectTitle} />}
             {view === "pricing" && <PricingPage />}
