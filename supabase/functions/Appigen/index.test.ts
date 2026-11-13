@@ -12,7 +12,7 @@ describe("Appigen v126 provider and review behavior", () => {
   let isProviderUnavailable: (error: unknown) => boolean;
   let relevantProjectSource: (source: string, prompt: string) => string;
   let outputTokenBudget: (provider: string, inputCharacters?: number) => number;
-
+  let validatePlannedFiles: (source: string, plan: unknown) => string | null;
   beforeAll(async () => {
     (globalThis as typeof globalThis & {
       Deno?: { env: { get: () => undefined }; serve: ReturnType<typeof vi.fn> };
@@ -20,9 +20,52 @@ describe("Appigen v126 provider and review behavior", () => {
       env: { get: () => undefined },
       serve: vi.fn(),
     };
-    ({ providerErrorCode, providerErrorMetadata, incrementalReviewResponse, splitPromptIntoChunks, mergeProjectFiles, providerRequestBody, providerFallbackOrder, executeProviderFailover, isProviderUnavailable, relevantProjectSource, outputTokenBudget } = await import("./index.ts"));
+  ({ providerErrorCode, providerErrorMetadata, incrementalReviewResponse, splitPromptIntoChunks, mergeProjectFiles, providerRequestBody, providerFallbackOrder, executeProviderFailover, isProviderUnavailable, relevantProjectSource, outputTokenBudget, validatePlannedFiles } = await import("./index.ts"));
+  });
+  it("rejects generation when any planned file is missing", () => {
+    const plan = {
+      fileBlueprint: [
+        { path: "src/App.tsx" },
+        { path: "src/styles.css" },
+        { path: "src/pages/HomePage.tsx" },
+      ],
+    };
+
+    const source = [
+      "// FILE: src/App.tsx",
+      "export default function App() { return null; }",
+      "// FILE: src/styles.css",
+      "body { margin: 0; }",
+    ].join("\n");
+
+    expect(validatePlannedFiles(source, plan)).toContain(
+      "src/pages/HomePage.tsx",
+    );
   });
 
+  it("passes when every planned file is generated", () => {
+    const plan = {
+      fileBlueprint: [
+        { path: "src/App.tsx" },
+        { path: "src/styles.css" },
+      ],
+    };
+
+    const source = [
+      "// FILE: src/App.tsx",
+      "export default function App() { return null; }",
+      "// FILE: src/styles.css",
+      "body { margin: 0; }",
+    ].join("\n");
+
+    expect(validatePlannedFiles(source, plan)).toBeNull();
+  });
+
+  it("rejects an empty implementation file blueprint", () => {
+    expect(validatePlannedFiles("", { fileBlueprint: [] })).toContain(
+      "no project file blueprint",
+    );
+  });
   it("preserves provider output budgets for per-file generation", () => {
     expect(outputTokenBudget("groq", 100)).toBe(1000);
     expect(outputTokenBudget("groq", 9000)).toBe(3000);

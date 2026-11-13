@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeProjectStructure, attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, finalizeRepairAttempt, issueSignature, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, runStaticQualityChecks, suggestTestsForGeneratedApp } from "./qualityEngine";
-
+import { analyzeProjectStructure, attemptsForIssue, buildQualityState, canAttemptRepair, computeOverall, createRepairAttempt, finalizeRepairAttempt, issueSignature, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, runStaticQualityChecks, suggestTestsForGeneratedApp } from "./qualityEngine";
 const APP = `// FILE: src/App.tsx
 import "./styles.css";
 export default function App(){ return <main><h1>Hello</h1><button>Go</button></main>; }
@@ -9,6 +8,44 @@ export default function App(){ return <main><h1>Hello</h1><button>Go</button></m
 body{margin:0;}`;
 
 describe("qualityEngine", () => {
+    it("does not report passed when all checks are unsupported or skipped", () => {
+    expect(
+      computeOverall(
+        [
+          { status: "unsupported" } as any,
+          { status: "skipped" } as any,
+        ],
+        [],
+        [],
+      ),
+    ).toBe("unsupported");
+  });
+
+  it("does not report passed when supported and unsupported checks are mixed", () => {
+    expect(
+      computeOverall(
+        [
+          { status: "passed" } as any,
+          { status: "unsupported" } as any,
+        ],
+        [],
+        [],
+      ),
+    ).toBe("unsupported");
+  });
+
+  it("reports passed when all checks pass", () => {
+    expect(
+      computeOverall(
+        [
+          { status: "passed" } as any,
+          { status: "passed" } as any,
+        ],
+        [],
+        [],
+      ),
+    ).toBe("passed");
+  });
   it("analyzes project structure and detects missing tests", () => {
     const s = analyzeProjectStructure(APP);
     expect(s.files).toContain("src/App.tsx");

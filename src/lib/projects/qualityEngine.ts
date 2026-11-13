@@ -163,12 +163,35 @@ export function runStaticQualityChecks(code: string, prompt = ""): QualityCheck[
   return checks;
 }
 
-export function computeOverall(checks: QualityCheck[], runtimeErrors: RuntimeIssue[], unresolved: string[]): CheckStatus {
-  if (runtimeErrors.some((e) => ["error", "promise", "compile", "render", "blank"].includes(e.kind))) return "failed";
+export function computeOverall(
+  checks: QualityCheck[],
+  runtimeErrors: RuntimeIssue[],
+  unresolved: string[],
+): CheckStatus {
+  if (
+    runtimeErrors.some((e) =>
+      ["error", "promise", "compile", "render", "blank"].includes(e.kind),
+    )
+  ) {
+    return "failed";
+  }
+
   if (unresolved.length) return "failed";
   if (checks.some((c) => c.status === "failed")) return "failed";
   if (checks.some((c) => c.status === "running")) return "running";
-  if (checks.every((c) => c.status === "skipped" || c.status === "unsupported" || c.status === "idle")) return checks.length ? "passed" : "idle";
+
+  if (!checks.length || checks.every((c) => c.status === "idle")) {
+    return "idle";
+  }
+
+  if (
+    checks.some(
+      (c) => c.status === "unsupported" || c.status === "skipped",
+    )
+  ) {
+    return "unsupported";
+  }
+
   return "passed";
 }
 

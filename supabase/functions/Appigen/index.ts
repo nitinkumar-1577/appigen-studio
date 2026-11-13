@@ -237,22 +237,39 @@ function isMultiFile(src: string): boolean {
   return /^\s*\/\/\s*FILE:/m.test(src || "");
 }
 
-function validatePlannedFiles(source: string, implementationPlan: unknown): string | null {
-  const expected = isRecord(implementationPlan) && Array.isArray(implementationPlan.fileBlueprint)
-    ? implementationPlan.fileBlueprint
-      .filter((file): file is Record<string, unknown> => isRecord(file) && typeof file.path === "string")
-      .map((file) => file.path as string)
-    : [];
-  if (!expected.length) return "The implementation plan has no project file blueprint.";
-  const actual = new Set([...source.matchAll(/^\s*\/\/\s*FILE:\s*([^\n]+)\s*$/gm)].map((match) => match[1].trim()));
-  const essential = expected.filter((path) => /src\/App\.(tsx|jsx)$/.test(path) || /src\/styles\.css$/.test(path));
-  const missingEssential = essential.filter((path) => !actual.has(path));
-  if (missingEssential.length) return `The generated project is missing essential planned files: ${missingEssential.join(", ")}.`;
+export function validatePlannedFiles(
+  source: string,
+  implementationPlan: unknown,
+): string | null {
+  const expected =
+    isRecord(implementationPlan) &&
+    Array.isArray(implementationPlan.fileBlueprint)
+      ? implementationPlan.fileBlueprint
+          .filter(
+            (file): file is Record<string, unknown> =>
+              isRecord(file) && typeof file.path === "string",
+          )
+          .map((file) => file.path as string)
+      : [];
+
+  if (!expected.length) {
+    return "The implementation plan has no project file blueprint.";
+  }
+
+  const actual = new Set(
+    [...source.matchAll(/^\s*\/\/\s*FILE:\s*([^\n]+)\s*$/gm)].map(
+      (match) => match[1].trim(),
+    ),
+  );
+
   const missing = expected.filter((path) => !actual.has(path));
-  if (missing.length && missing.length === expected.length) return `The generated project is missing planned files: ${missing.join(", ")}.`;
+
+  if (missing.length) {
+    return `The generated project is missing planned files: ${missing.join(", ")}.`;
+  }
+
   return null;
 }
-
 
 
 export function providerRequestBody(provider: ProviderName, body: Record<string, unknown>) {
