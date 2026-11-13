@@ -1,3 +1,4 @@
+import html2canvas from "html2canvas";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Code2,
@@ -33,6 +34,7 @@ interface PreviewPanelProps {
   onManualFix: (issue?: string) => void;
   fixing: boolean;
   onPreviewRuntime?: (event: { kind: "ready" | "error"; message?: string; stack?: string; errorKind?: string }) => void;
+  onThumbnailCapture?: (thumbnail: string) => void;
 }
 
 type Tab = "preview" | "code" | "versions";
@@ -116,10 +118,10 @@ const FileTreeItem = ({
     </div>
   );
 };
-
-export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onCodeChange, versions, onRestoreVersion, onDeleteVersion, onClearVersions, onManualFix, fixing, onPreviewRuntime }: PreviewPanelProps) => {
+export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onCodeChange, versions, onRestoreVersion, onDeleteVersion, onClearVersions, onManualFix, fixing, onPreviewRuntime, onThumbnailCapture }: PreviewPanelProps) => {
   const [tab, setTab] = useState<Tab>("preview");
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const thumbnailCapturedRef = useRef(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const handleSaveRef = useRef<() => void>(() => {});
   const [previewError, setPreviewError] = useState<PreviewErrorState | null>(null);
@@ -153,9 +155,10 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
 
   // reset preview state on doc/build changes
   useEffect(() => {
-    setPreviewError(null);
-    setPreviewReady(false);
-  }, [doc, isBuilding]);
+  setPreviewError(null);
+  setPreviewReady(false);
+  thumbnailCapturedRef.current = false;
+}, [doc, isBuilding]);
 
   // listen for preview runtime messages
   useEffect(() => {
@@ -163,10 +166,37 @@ export const PreviewPanel = ({ isBuilding, doc, code, workingCode, baseCode, onC
       const data = event.data as Record<string, unknown> | null;
       if (!data || data.__appigen !== true) return;
       const kind = String(data.kind || "");
-      if (kind === "ready") {
-        setPreviewReady(true);
-        setPreviewError((prev) => (prev?.kind === "blank" ? null : prev));
-        onPreviewRuntime?.({ kind: "ready" });
+ if (kind === "ready") {
+  setPreviewReady(true);
+  setPreviewError((prev) => (prev?.kind === "blank" ? null : prev));
+  onPreviewRuntime?.({ kind: "ready" });
+
+  if (!thumbnailCapturedRef.current && onThumbnailCapture) {
+    thumbnailCapturedRef.current = true;
+
+    window.setTimeout(() => {
+      const previewBody = iframeRef.current?.contentDocument?.body;
+
+      if (!previewBody) {
+        thumbnailCapturedRef.current = false;
+        return;
+      }
+
+      html2canvas(previewBody, {
+        useCORS: true,
+        backgroundColor: "#ffffff",
+        scale: 0.5,
+        logging: false,
+      })
+        .then((canvas) => {
+          onThumbnailCapture(canvas.toDataURL("image/jpeg", 0.75));
+        })
+        .catch((error) => {
+          thumbnailCapturedRef.current = false;
+          console.warn("Preview thumbnail capture failed:", error);
+        });
+    }, 700);
+  }
       } else if (["error", "promise", "compile", "render", "blank", "console"].includes(kind)) {
         const msg = String(data.message || "Preview error");
         const stack = typeof data.stack === "string" ? data.stack : undefined;

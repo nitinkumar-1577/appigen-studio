@@ -164,6 +164,10 @@ const Index = () => {
   const [changeBaseCode, setChangeBaseCode] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(initialState.projectId);
   const [projectUpdatedAt, setProjectUpdatedAt] = useState<string | null>(null);
+  const [projectThumbnail, setProjectThumbnail] = useState<string | null>(null);
+  const handleThumbnailCapture = (thumbnail: string) => {
+  setProjectThumbnail((current) => current ?? thumbnail);
+};
   const [lastSyncedCode, setLastSyncedCode] = useState<string | null>(null);
   const lastSyncedPromptRef = useRef<string | null>(null);
   const lastSyncedTitleRef = useRef<string | null>(null);
@@ -1441,14 +1445,16 @@ const Index = () => {
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <header className="relative z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-3 sm:px-6 backdrop-blur-xl">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-              <button
-                onClick={toggleSidebar}
-                aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
-                title={sidebarHidden ? "Show sidebar ([)" : "Hide sidebar ([)"}
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
+              {view === "studio" && hasAppWorkspace && (
+  <button
+    onClick={toggleSidebar}
+    aria-label="Open sidebar"
+    title="Open sidebar"
+    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground"
+  >
+    <Menu className="h-4 w-4" />
+  </button>
+)}
               {view === "studio" ? (
                 <h1 className="max-w-[18ch] sm:max-w-[40ch] truncate font-display text-sm sm:text-base font-semibold text-foreground">{projectTitle}</h1>
               ) : (
