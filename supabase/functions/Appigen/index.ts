@@ -1834,7 +1834,7 @@ const conversationHistoryBlock = conversation
     `${turn.role === "user" ? "USER" : "APPIGEN"}: ${turn.content.slice(0, 1800)}`
   )
   .join("\n\n");
-        filter(Boolean).join("\n\n");
+       
 
       const messages = [
         {
