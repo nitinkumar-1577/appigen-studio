@@ -295,6 +295,8 @@ const [mobileStudioTab, setMobileStudioTab] = useState<"chat" | "preview">(initi
 
   const [qualityState, setQualityState] = useState<QualityState>(emptyQualityState());
   const [manualFixing, setManualFixing] = useState(false);
+  const runtimeIssuesRef = useRef<RuntimeIssue[]>([]);
+const pendingBuildRef = useRef<{ title: string; provider: string; editMode: boolean; validationSummary: string; changeSummary?: string; memoryNote?: string } | null>(null);
   const repairAttemptsRefState = useRef<RepairAttempt[]>([]);
   const promptActivityTimer = useRef<number | undefined>(undefined);
   const wasGeneratingRef = useRef(false);
