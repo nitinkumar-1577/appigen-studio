@@ -1492,16 +1492,7 @@ let understandingFallbackUsed = false;
         ] as const;
 
       
-const resolvedBuildAllowed = shouldAllowResolvedBuild(
-  fallbackIntent,
-  {
-    intent: result.intent,
-    shouldBuild: result.shouldBuild === true,
-    isQuestion: result.isQuestion === true,
-    needsClarification: result.needsClarification === true,
-    confidence:
-      typeof result.confidence === "number" ? result.confidence : 0,
-  },
+
  const resolvedBuildAllowed = shouldAllowResolvedBuild(
   fallbackIntent,
   {
