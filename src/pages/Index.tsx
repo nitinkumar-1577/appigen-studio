@@ -602,13 +602,9 @@ if (isRemoteStudioReset && projectId) {
         }
 
         try {
-          if (remote.project_id) {
-       const projectVersions = await loadProjectVersions(project.id, userId);
-if (disposed || openedSavedProjectRef.current) return;
-
-            const projectVersions = await loadProjectVersions(project.id, userId);
-            if (disposed) return;
-
+       if (remote.project_id) {
+  const projectVersions = await loadProjectVersions(project.id, userId);
+  if (disposed || openedSavedProjectRef.current) return;
             setProjectId(project.id);
             setProjectUpdatedAt(project.updated_at);
             setProjectTitle(project.title);
