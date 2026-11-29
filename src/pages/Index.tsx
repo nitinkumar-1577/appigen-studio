@@ -1396,6 +1396,70 @@ const unsubscribeSession = subscribeToStudioSession(
       toast({ title: "Prompt is empty", description: "Describe the app you want to build first.", variant: "destructive" });
       return;
     }
+        // Reuse the selected project's active job instead of creating a duplicate.
+    if (isDeferredSelectedProjectBuild && session?.user?.id && projectId) {
+      try {
+        const selectedJob = await loadLatestBuildJob(projectId, session.user.id);
+
+        if (
+          selectedJob &&
+          ["queued", "running", "retrying"].includes(selectedJob.status)
+        ) {
+          const submitted: ChatMessage = {
+            role: "user",
+            content: trimmed,
+            timestamp: Date.now(),
+          };
+
+          const payload = (selectedJob.request_payload ?? {}) as Record<string, unknown>;
+          const storedMessages = Array.isArray(payload.messages)
+            ? payload.messages as ChatMessage[]
+            : messages;
+          const updatedMessages = [...storedMessages, submitted];
+
+          const { error } = await supabase.rpc(
+            "submit_appigen_build_prompt_update",
+            {
+              p_job_id: selectedJob.id,
+              p_prompt: trimmed,
+              p_messages: updatedMessages,
+            }
+          );
+
+          if (error) throw error;
+
+          setMessages(updatedMessages);
+          setPrompt("");
+          setIsBuilding(true);
+          setIsGeneratingApp(true);
+
+          void saveStudioSession({
+            userId: session.user.id,
+            projectId,
+            title: typeof payload.title === "string" ? payload.title : projectTitle,
+            prompt: "",
+            messages: updatedMessages,
+            activeBuildJobId: selectedJob.id,
+          }).catch((error) => {
+            console.warn("Studio session sync failed:", error);
+          });
+
+          toast({
+            title: "Prompt added",
+            description: "Your prompt has been added to this project's active build.",
+          });
+
+          return;
+        }
+      } catch (error) {
+        toast({
+          title: "Could not update the selected project's build",
+          description: error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
         // If a durable build is already active, append this prompt to that same build.
 if (
   session?.user?.id &&
