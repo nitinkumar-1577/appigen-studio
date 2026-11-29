@@ -1511,11 +1511,7 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
         timestamp,
       })),
     );
-
-    const archivedTurns = archiveTurns.sort(
-      (a, b) => a.timestamp - b.timestamp,
-    );
-
+    const archivedTurns = archiveTurns;
     conversationContext = [
       ...archivedTurns.map(({ role, content }) => ({ role, content })),
       ...conversationContext.slice(-24),
