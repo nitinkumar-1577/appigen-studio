@@ -569,7 +569,37 @@ label: `Versions (${versions.length})`,
               </button>
             ))}
           </div>
-
+<div
+  className="hidden min-w-0 items-center gap-1.5 sm:flex"
+  role="status"
+  aria-live="polite"
+>
+  <span
+    className={cn(
+      "h-1.5 w-1.5 shrink-0 rounded-full",
+      !code
+        ? "bg-muted-foreground"
+        : isBuilding
+          ? "animate-pulse bg-amber-400"
+          : previewError
+            ? "bg-destructive"
+            : previewReady
+              ? "bg-emerald-500"
+              : "animate-pulse bg-amber-400",
+    )}
+  />
+  <span className="truncate text-[10px] font-medium text-muted-foreground">
+    {!code
+      ? "No preview"
+      : isBuilding
+        ? "Updating preview"
+        : previewError
+          ? "Preview error"
+          : previewReady
+            ? "Ready"
+            : "Loading preview"}
+  </span>
+</div>
           <div className="ml-auto flex min-w-0 items-center gap-1">
             {tab === "code" && (
               <button
