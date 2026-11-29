@@ -15,8 +15,7 @@ describe("resolved build safety", () => {
     needsClarification: false,
     confidence: 0.9,
   };
-  });
-  };
+
 
   it("allows a confident AI-approved build", () => {
     const local = analyzeIntent("Create a todo app", {
@@ -85,6 +84,14 @@ describe("resolved build safety", () => {
       }),
     ).toBe(false);
   });
+it("blocks builds when local intent needs clarification", () => {
+  const local = analyzeIntent("Isko theek karo", {
+    hasExistingProject: true,
+  });
+
+  expect(local.needsClarification).toBe(true);
+  expect(shouldAllowResolvedBuild(local, buildResult)).toBe(false);
+});
 });
 
 describe("conversation intelligence", () => {
@@ -93,14 +100,7 @@ describe("conversation intelligence", () => {
     const a = analyzeIntent("मुझे लॉगिन सिस्टम समझाओ", { hasExistingProject: false });
     expect(a.shouldBuild).toBe(false);
     expect(a.isQuestion).toBe(true);
-      it("blocks builds when local intent needs clarification", () => {
-    const local = analyzeIntent("Isko theek karo", {
-      hasExistingProject: true,
-    });
-
-    expect(local.needsClarification).toBe(true);
-    expect(shouldAllowResolvedBuild(local, buildResult)).toBe(false);
-  });
+      });
   });
 
   it("detects Hinglish (Roman Hindi) and preserves script intent", () => {
