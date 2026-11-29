@@ -1459,10 +1459,9 @@ if (session?.user?.id && !selectedProjectAtSubmit) {
     lastReportedRef.current = "";
     isRepairingRef.current = false;
 const understandingStartedAt = Date.now();
-        let conversationContext = messages.slice(-200).map(({ role, content }) => ({
-      role,
-      content,
-    }));
+     let conversationContext = (selectedProjectAtSubmit?.project.messages ?? messages)
+  .slice(-200)
+  .map(({ role, content }) => ({ role, content }));
 const recallPrompt = normalizeHinglishRecallPrompt(trimmed, conversationContext);
 let archiveRecallStatus = "";
 const shouldLoadArchivedConversation = asksAboutArchivedConversation(trimmed);
@@ -1627,8 +1626,7 @@ const selectedChats = rankedChats
 
 
   const fallbackIntent = analyzeIntent(recallPrompt, {
-  hasExistingProject: Boolean(lastCode),
-  conversation: conversationContext,
+hasExistingProject: Boolean(selectedProjectAtSubmit?.project.code || lastCode),  conversation: conversationContext,
 });
     const generationSettings = readGenerationSettings();
       let intent = fallbackIntent;
@@ -1642,7 +1640,7 @@ let understandingFallbackUsed = false;
           provider: generationSettings.provider,
           model: generationSettings.model,
          prompt: effectivePrompt,
-          code: lastCode ?? "",
+       code: selectedProjectAtSubmit?.project.code ?? lastCode ?? "",
         conversation: conversationContext,
         },
       });
