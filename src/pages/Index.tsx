@@ -219,7 +219,11 @@ const Index = () => {
   const lastStudioSessionSerializedRef = useRef<string | null>(null);
   const [versions, setVersions] = useState<LocalProjectVersion[]>(initialState.versions);
   const openedSavedProjectRef = useRef(false);
-
+const pendingSavedProjectRef = useRef<{
+  project: Awaited<ReturnType<typeof loadProject>>;
+  versions: LocalProjectVersion[];
+  activeJob: Awaited<ReturnType<typeof loadLatestBuildJob>>;
+} | null>(null);
 
 const studioWorkspaceSnapshotRef = useRef<{
   prompt: string;
@@ -3951,127 +3955,53 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
               <MyAppsPage
                 onNavigate={navigateView}
                 onOpenSignIn={() => setAuthOpen(true)}
-                             onOpenProject={(p) => {
-                  if (!session?.user.id) {
-                    toast({
-                      title: "Sign in required",
-                      description: "Sign in to open your saved project.",
-                      variant: "destructive",
-                    });
-                  
-                    return;
-                  }
-  saveStudioWorkspaceSnapshot();
-                  void (async () => {
-                    try {
-                      const userId = session.user.id;
-                      const project = await loadProject(p.id, userId);
-                      writeProjectMemory(project.id, project.project_memory as ProjectMemory);
-                      const projectVersions = await loadProjectVersions(p.id, userId);
-                      const latestJob = await loadLatestBuildJob(project.id, userId);
+                      
+onOpenProject={(p) => {
+  if (!session?.user.id) {
+    toast({
+      title: "Sign in required",
+      description: "Sign in to open your saved project.",
+      variant: "destructive",
+    });
+    return;
+  }
 
-                      let activeJob =
-                        latestJob &&
-                        ["paused", "queued", "running", "retrying"].includes(latestJob.status)
-                          ? latestJob
-                          : null;
+  void (async () => {
+    try {
+      const userId = session.user.id;
+      const project = await loadProject(p.id, userId);
+      const projectVersions = await loadProjectVersions(p.id, userId);
+      const latestJob = await loadLatestBuildJob(project.id, userId);
 
-                      // Resume only a job that was deliberately paused.
-                      if (activeJob?.status === "paused") {
-                        const resumedJob = await resumeBuildJob(activeJob.id, userId);
+      const activeJob =
+        latestJob &&
+        ["paused", "queued", "running", "retrying"].includes(latestJob.status)
+          ? latestJob
+          : null;
 
-                        if (!resumedJob) {
-                          throw new Error("This paused build could not be resumed. Please try again.");
-                        }
+      pendingSavedProjectRef.current = {
+        project,
+        versions: projectVersions,
+        activeJob,
+      };
 
-                        activeJob = resumedJob;
-                      }
-
-
-
-
-partialBuildRef.current = null;
-openedSavedProjectRef.current = true;
-
-                      setProjectId(project.id);
-                      setProjectUpdatedAt(project.updated_at);
-                      setLastSyncedCode(project.code);
-                      lastSyncedPromptRef.current = project.prompt;
-                      lastSyncedTitleRef.current = project.title;
-                      lastSyncedMessagesRef.current = JSON.stringify(project.messages);
-                      promptDirtyRef.current = false;
-
-                      setProjectTitle(project.title);
-                      setTitleManuallyEdited(true);
-                      setPrompt(project.prompt);
-                      setLastCode(project.code);
-                      setWorkingCode(activeJob?.working_code || project.code);
-                      setMessages(project.messages);
-                      setVersions(projectVersions);
-
-                      lastReportedRef.current = "";
-                      isRepairingRef.current = false;
-                      runtimeIssuesRef.current = [];
-                      repairAttemptsRefState.current = [];
-
-                      setQualityState(
-                        buildQualityState({
-                          code: project.code || "",
-                          prompt: project.prompt || "",
-                        }),
-                      );
-                      setDoc(buildDocFromPrompt(project.prompt, project.code));
-
-                      setBuildFiles(
-                        activeJob && Array.isArray(activeJob.build_files)
-                          ? activeJob.build_files as unknown as BuildFileProgress[]
-                          : [],
-                      );
-                      setBuildTimeline(
-                        activeJob && Array.isArray(activeJob.build_timeline)
-                          ? activeJob.build_timeline.filter(
-                              (item): item is string => typeof item === "string",
-                            )
-                          : [],
-                      );
-
-                      setProgressStage(activeJob?.current_stage || "Planning");
-                      setActivityStartedAt(
-                        activeJob ? Date.parse(activeJob.created_at) : undefined,
-                      );
-                      durableQueueAcceptedRef.current = Boolean(activeJob);
-                      setIsBuilding(Boolean(activeJob));
-                      setIsGeneratingApp(Boolean(activeJob));
-                      setIsChatThinking(false);
-
-                      setSidebarPinned(true);
-                      setSidebarHidden(false);
-                      setSidebarOverlayOpen(false);
-                      setMobileSidebarOpen(false);
-                      setView("studio");
-                      setSidebarActiveView("apps");
-                  setMobileStudioTab(
-  activeJob || hasGeneratedAppSource(project.code) ? "preview" : "chat",
-);
-
-                      toast({
-                        title: activeJob ? "Build restored" : "Project loaded",
-                        description: activeJob
-                          ? `${project.title} — continuing saved build`
-                          : project.title,
-                      });
-                    } catch (error) {
-                      toast({
-                        title: "Couldn't open project",
-                        description:
-                          error instanceof Error
-                            ? error.message
-                            : "Please retry after checking your connection.",
-                        variant: "destructive",
-                      });
-                    }
-                  })();
-                }} 
+      toast({
+        title: "Project selected",
+        description: `${project.title} — Studio workspace abhi unchanged hai. Build prompt submit karne par project activate hoga.`,
+      });
+    } catch (error) {
+      toast({
+        title: "Couldn't select project",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Please retry after checking your connection.",
+        variant: "destructive",
+      });
+    }
+  })();
+}}
+    
                    />
   </div>
 {view === "templates" && (
