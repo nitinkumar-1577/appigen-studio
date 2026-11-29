@@ -3628,16 +3628,6 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                           ? latestJob
                           : null;
 
-                      // Restore the account-wide Studio pointer before resuming.
-                      await saveStudioSession({
-                        userId,
-                        projectId: project.id,
-                        title: project.title,
-                        prompt: project.prompt,
-                        messages: project.messages,
-                        activeBuildJobId: activeJob?.id ?? null,
-                      });
-
                       // Resume only a job that was deliberately paused.
                       if (activeJob?.status === "paused") {
                         const resumedJob = await resumeBuildJob(activeJob.id, userId);
