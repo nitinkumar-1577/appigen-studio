@@ -1421,7 +1421,7 @@ const unsubscribeSession = subscribeToStudioSession(
     lastReportedRef.current = "";
     isRepairingRef.current = false;
 const understandingStartedAt = Date.now();
-        let conversationContext = messages.slice(-40).map(({ role, content }) => ({
+        let conversationContext = messages.slice(-200).map(({ role, content }) => ({
       role,
       content,
     }));
