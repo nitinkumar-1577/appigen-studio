@@ -3350,7 +3350,22 @@ setIsBuilding(false);
       }
     }
   };
- const stopBuild = async () => {
+
+  useEffect(() => {
+    if (!resumePendingProjectBuild) return;
+
+    const promptToResume = pendingBuildPromptRef.current;
+    if (!promptToResume) {
+      setResumePendingProjectBuild(false);
+      return;
+    }
+
+    pendingBuildPromptRef.current = null;
+    setResumePendingProjectBuild(false);
+    void handleBuild();
+  }, [resumePendingProjectBuild]);
+
+  const stopBuild = async () => {
   // Stop any local generation immediately.
 abortRef.current?.abort();
 
