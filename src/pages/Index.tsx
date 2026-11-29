@@ -1750,6 +1750,58 @@ if (
     saveStudioWorkspaceSnapshot();
   }
 }
+      const studioSnapshot = studioWorkspaceSnapshotRef.current;
+
+  if (
+    studioSnapshot &&
+    !studioSnapshot.projectId &&
+    (
+      Boolean(studioSnapshot.lastCode?.trim()) ||
+      Boolean(studioSnapshot.prompt.trim()) ||
+      studioSnapshot.messages.some(
+        (message) => message.role === "user" && message.content.trim()
+      ) ||
+      studioSnapshot.isBuilding ||
+      studioSnapshot.isGeneratingApp ||
+      Boolean(studioSnapshot.partialBuild)
+    ) &&
+    session?.user?.id
+  ) {
+    try {
+      const savedStudioId = await persistProject({
+        projectId: null,
+        userId: session.user.id,
+        title: studioSnapshot.projectTitle,
+        prompt: studioSnapshot.prompt,
+        code: studioSnapshot.lastCode ?? "",
+        messages: studioSnapshot.messages,
+      });
+
+      const savedStudioProject = await loadProject(
+        savedStudioId,
+        session.user.id
+      );
+
+      studioSnapshot.projectId = savedStudioId;
+      studioSnapshot.projectUpdatedAt = savedStudioProject.updated_at;
+      studioSnapshot.lastSyncedCode = savedStudioProject.code;
+      studioSnapshot.lastSyncedPrompt = savedStudioProject.prompt;
+      studioSnapshot.lastSyncedTitle = savedStudioProject.title;
+      studioSnapshot.lastSyncedMessages = JSON.stringify(
+        savedStudioProject.messages
+      );
+    } catch (error) {
+      toast({
+        title: "Studio workspace could not be saved",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Please try again before switching projects.",
+        variant: "destructive",
+      });
+      return;
+    }
+  }
     const buildStartedAt = Date.now();
     
 
