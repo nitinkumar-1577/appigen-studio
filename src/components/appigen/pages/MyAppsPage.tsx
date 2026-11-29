@@ -23,7 +23,36 @@ interface MyAppsPageProps {
   onOpenSignIn: () => void;
   onOpenProject?: (p: ProjectRow) => void;
 }
+const getCachedProjectRows = (userId: string): ProjectRow[] | null => {
+  const memoryCache = projectRowsCache.get(userId);
+  if (memoryCache) return memoryCache;
 
+  try {
+    const saved = sessionStorage.getItem(`appigen-projects-${userId}`);
+    if (!saved) return null;
+
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return null;
+
+    projectRowsCache.set(userId, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const saveCachedProjectRows = (userId: string, rows: ProjectRow[]) => {
+  projectRowsCache.set(userId, rows);
+
+  try {
+    sessionStorage.setItem(
+      `appigen-projects-${userId}`,
+      JSON.stringify(rows)
+    );
+  } catch {
+    // Cache storage unavailable; memory cache remains active.
+  }
+};
 const hueFromString = (s: string) => {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
@@ -97,7 +126,7 @@ const load = useCallback(async () => {
     setLoading(false);
   }
 }, [session?.user.id, user]);
- [session?.user.id, user]);
+
 
   useEffect(() => { void load(); }, [load]);
 
