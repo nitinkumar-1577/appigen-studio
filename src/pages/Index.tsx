@@ -1583,6 +1583,7 @@ const selectedChats = rankedChats
       ...conversationContext.slice(-24),
     ];
   } catch (error) {
+    archiveRecallStatus = "ARCHIVE_RECALL: Previous chat history could not be loaded. Do not guess or claim to remember unavailable details.";
     console.warn("Could not load previous conversation archive:", error);
   }
 }
@@ -1696,6 +1697,12 @@ if (
         error,
       );
     }
+    if (archiveRecallStatus) {
+  conversationUnderstandingText = [
+    conversationUnderstandingText,
+    archiveRecallStatus,
+  ].filter(Boolean).join("\n");
+}-
    const understandingEndedAt = Date.now();
 
     const editMode =
