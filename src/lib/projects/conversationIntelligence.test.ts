@@ -399,6 +399,17 @@ describe("archived conversation recall detection", () => {
     expect(
       asksAboutArchivedConversation("purani baat yaad hai kya"),
     ).toBe(true);
+        expect(
+      asksAboutArchivedConversation("phle wali chat me mene kya kha tha"),
+    ).toBe(true);
+
+    expect(
+      asksAboutArchivedConversation("purani chat me kya btaaya tha"),
+    ).toBe(true);
+
+    expect(
+      asksAboutArchivedConversation("pichli baat me humne kya puchha tha"),
+    ).toBe(true);
   });
 
   it("does not load archived chats for normal conversation or project follow-ups", () => {
