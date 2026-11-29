@@ -162,7 +162,13 @@ describe("conversation intelligence", () => {
     expect(hinglishReply.responseLanguage).toBe("hinglish");
     expect(hindiReply.responseLanguage).toBe("hi");
   });
-  
+    it("inherits conversation language for longer ambiguous typo messages", () => {
+    expect(
+      detectResponseLanguage("mene tuse ese pucha htha", [
+        "Mujhe app ke features batao",
+      ]),
+    ).toBe("hinglish");
+  });
 it("inherits language for short ambiguous replies but respects clear language switches", () => {
   expect(
     detectResponseLanguage("ho", "Mujhe app ke features batao"),
