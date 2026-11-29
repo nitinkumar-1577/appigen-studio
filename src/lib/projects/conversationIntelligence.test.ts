@@ -113,7 +113,24 @@ describe("conversation intelligence", () => {
     const a = analyzeIntent("What features are in my app?", { hasExistingProject: true });
     expect(a.shouldBuild).toBe(false);
   });
+  it("keeps the previous user language for short acknowledgements", () => {
+    const hinglishReply = analyzeIntent("haan", {
+      hasExistingProject: false,
+      conversation: [
+        { role: "user", content: "Mujhe app ke features batao" },
+      ],
+    });
 
+    const hindiReply = analyzeIntent("haan", {
+      hasExistingProject: false,
+      conversation: [
+        { role: "user", content: "मुझे ऐप के फीचर्स बताओ" },
+      ],
+    });
+
+    expect(hinglishReply.responseLanguage).toBe("hinglish");
+    expect(hindiReply.responseLanguage).toBe("hi");
+  });
   it("treats build instructions as build in all supported languages", () => {
     expect(analyzeIntent("Create a simple responsive To-Do app with add, complete, and delete task features.", { hasExistingProject: false }).shouldBuild).toBe(true);
 expect(analyzeIntent("Create an app with user authentication features.", { hasExistingProject: false }).shouldBuild).toBe(true);
