@@ -249,6 +249,42 @@ export const loadProject = async (projectId: string, userId: string): Promise<St
   };
 };
 
+export const loadProjectMemory = async (
+  projectId: string,
+  userId: string,
+): Promise<Json> => {
+  const { data, error } = await supabase
+    .from("projects")
+    .select("project_memory")
+    .eq("id", projectId)
+    .eq("user_id", userId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data?.project_memory ?? {};
+};
+
+export const saveProjectMemory = async (
+  projectId: string,
+  userId: string,
+  memory: unknown,
+): Promise<void> => {
+  const { data, error } = await supabase
+    .from("projects")
+    .update({ project_memory: toJson(memory) })
+    .eq("id", projectId)
+    .eq("user_id", userId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) {
+    throw new Error("This project could not be found in your workspace.");
+  }
+};
+
 export const loadMostRecentProject = async (userId: string): Promise<StoredProject | null> => {
   const { data, error } = await supabase
     .from("projects")
