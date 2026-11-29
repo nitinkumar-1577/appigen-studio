@@ -1851,10 +1851,14 @@ webSearchMessage?: string;
   extraContext?.changeText,
 ].filter(Boolean).join("\n\n");
 
-const conversationHistoryBlock = conversation
-  .slice(-40)
+const conversationHistoryBlock = selectConversationHistory(
+  conversation,
+  200,
+  48000,
+  6000,
+)
   .map((turn) =>
-    `${turn.role === "user" ? "USER" : "APPIGEN"}: ${turn.content.slice(0, 1800)}`
+    `${turn.role === "user" ? "USER" : "APPIGEN"}: ${turn.content}`
   )
   .join("\n\n");
        
