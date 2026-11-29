@@ -256,6 +256,43 @@ const buildTimelineRef = useRef<string[]>([]);
 const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 const [mobileStudioTab, setMobileStudioTab] = useState<"chat" | "preview">(initialState.mobileTab);
 
+  // Restore the existing desktop layout state and listener.
+  const [isDesktopLayout, setIsDesktopLayout] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(min-width: 1024px)");
+
+    const updateLayout = () => {
+      setIsDesktopLayout(mediaQuery.matches);
+    };
+
+    updateLayout();
+    mediaQuery.addEventListener("change", updateLayout);
+
+    return () => {
+      mediaQuery.removeEventListener("change", updateLayout);
+    };
+  }, []);
+
+  const [qualityState, setQualityState] = useState<QualityState>(emptyQualityState());
+  const [manualFixing, setManualFixing] = useState(false);
+  const repairAttemptsRefState = useRef<RepairAttempt[]>([]);
+  const promptActivityTimer = useRef<number | undefined>(undefined);
+  const wasGeneratingRef = useRef(false);
+
+  useEffect(() => {
+    // Only an actual build/edit steps the sidebar aside.
+    if (shouldAutoHideSidebar(isGeneratingApp, wasGeneratingRef.current)) {
+      setSidebarPinned(false);
+      setSidebarHidden(true);
+      setSidebarOverlayOpen(false);
+    }
+
+    wasGeneratingRef.current = isGeneratingApp;
+  }, [isGeneratingApp]);
+
 const saveStudioWorkspaceSnapshot = () => {
   if (openedSavedProjectRef.current) return;
 
