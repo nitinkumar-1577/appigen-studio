@@ -6,35 +6,85 @@ import {
   responseLanguageInstruction,
   shouldAllowResolvedBuild,
 } from "./conversationIntelligence";
+
 describe("resolved build safety", () => {
-  it("allows an explicit build when both local and AI intent agree", () => {
-    const local = analyzeIntent("Build a todo app", {
+  const buildResult = {
+    intent: "new_app_creation" as const,
+    shouldBuild: true,
+    isQuestion: false,
+    needsClarification: false,
+    confidence: 0.9,
+  };
+
+  it("allows a confident AI-approved build", () => {
+    const local = analyzeIntent("Create a todo app", {
       hasExistingProject: false,
     });
-    expect(shouldAllowResolvedBuild(local, true)).toBe(true);
+    expect(shouldAllowResolvedBuild(local, buildResult)).toBe(true);
   });
 
-  it("blocks AI build decisions for normal questions", () => {
+  it("blocks AI decisions with low confidence", () => {
+    const local = analyzeIntent("Create a todo app", {
+      hasExistingProject: false,
+    });
+    expect(
+      shouldAllowResolvedBuild(local, { ...buildResult, confidence: 0.4 }),
+    ).toBe(false);
+  });
+
+  it("blocks AI decisions that are questions", () => {
+    const local = analyzeIntent("Create a todo app", {
+      hasExistingProject: false,
+    });
+    expect(
+      shouldAllowResolvedBuild(local, { ...buildResult, isQuestion: true }),
+    ).toBe(false);
+  });
+
+  it("blocks AI decisions that need clarification", () => {
+    const local = analyzeIntent("Create a todo app", {
+      hasExistingProject: false,
+    });
+    expect(
+      shouldAllowResolvedBuild(local, {
+        ...buildResult,
+        needsClarification: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("blocks normal conversation intents from starting a build", () => {
+    const local = analyzeIntent("Hello, how are you?", {
+      hasExistingProject: false,
+    });
+    expect(
+      shouldAllowResolvedBuild(local, {
+        ...buildResult,
+        intent: "general_conversation",
+      }),
+    ).toBe(false);
+  });
+
+  it("blocks a question identified by the local safety check", () => {
     const local = analyzeIntent("How does authentication work?", {
       hasExistingProject: true,
     });
-    expect(shouldAllowResolvedBuild(local, true)).toBe(false);
+    expect(shouldAllowResolvedBuild(local, buildResult)).toBe(false);
   });
 
-  it("blocks build when AI does not approve it", () => {
-    const local = analyzeIntent("Build a todo app", {
+  it("blocks AI decisions that do not approve building", () => {
+    const local = analyzeIntent("Create a todo app", {
       hasExistingProject: false,
     });
-    expect(shouldAllowResolvedBuild(local, false)).toBe(false);
-  });
-
-  it("blocks build when local intent needs clarification", () => {
-    const local = analyzeIntent("Isko theek karo", {
-      hasExistingProject: true,
-    });
-    expect(shouldAllowResolvedBuild(local, true)).toBe(false);
+    expect(
+      shouldAllowResolvedBuild(local, {
+        ...buildResult,
+        shouldBuild: false,
+      }),
+    ).toBe(false);
   });
 });
+
 describe("conversation intelligence", () => {
   it("detects Hindi Devanagari and answers without build", () => {
     expect(detectResponseLanguage("मुझे लॉगिन सिस्टम समझाओ")).toBe("hi");
