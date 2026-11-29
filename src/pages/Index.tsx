@@ -35,7 +35,7 @@ import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, dele
 import { computeChangeRecord, formatChangeRecord } from "@/lib/projects/changeTracking";
 import { formatUnderstandingForPrompt, understandProject } from "@/lib/projects/projectUnderstanding";
 import { detectConflicts, formatMemoryForPrompt, updateProjectMemory } from "@/lib/projects/projectMemory";
-import { clearProjectVersions, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectVersions, pauseBuildJob, persistActivity, persistProject, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, type DurableBuildJob } from "@/lib/projects/projectRepository";
+import { clearProjectVersions,saveProjectMemory, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectVersions, pauseBuildJob, persistActivity, persistProject, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, type DurableBuildJob } from "@/lib/projects/projectRepository";
 import {loadLatestAccountBuildJob, loadLatestActiveBuildJob, subscribeToActiveBuildJobs, loadStudioSession, saveStudioSession, subscribeToStudioSession, loadAccountConversationArchive } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
 import { trackAnonymousUsage } from "@/lib/telemetry";
@@ -2788,7 +2788,7 @@ patchPlanEvent(reviewEventId, {
 
             const authoritative = await loadProject(savedId, uid);
             setProjectUpdatedAt(authoritative.updated_at);
-
+            await saveProjectMemory(savedId, uid, updatedMemory);
             if (!editMode) {
               const initialVersion = await createProjectVersion({
                 projectId: savedId,
