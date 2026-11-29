@@ -1068,7 +1068,7 @@ ${conversation.slice(-24).map((turn) => `$DIL2: $DIL3`).join("\n") |
           : prompt,
         confidence: typeof parsed.confidence === "number"
           ? Math.max(0, Math.min(1, parsed.confidence))
-          : 0.7,
+          : 0,
         reason: typeof parsed.reason === "string"
           ? parsed.reason.slice(0, 500)
           : "Conversation context analyzed",
