@@ -1,5 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";import { describe, expect, it, vi } from "vitest";
 import { PreviewPanel } from "./PreviewPanel";
 
 vi.mock("@monaco-editor/react", () => ({
@@ -194,5 +193,95 @@ main { color: red; }`;
     expect(screen.queryByRole("button", { name: "Mobile" })).not.toBeInTheDocument();
     expect(screen.getByTitle("AppiGen Sandbox Preview")).toHaveClass("h-full", "w-full");
     expect(screen.getAllByTitle("Reload preview")).toHaveLength(1);
+  });
+  it("remounts preview when document changes beyond the first 96 characters", () => {
+    const prefix = `<!doctype html><html><body>${"x".repeat(120)}`;
+    const firstDoc = `${prefix}A</body></html>`;
+    const secondDoc = `${prefix}B</body></html>`;
+
+    const props = {
+      isBuilding: false,
+      code: "export default function App() { return <main>Ready</main>; }",
+      versions: [],
+      onRestoreVersion: vi.fn(),
+      onDeleteVersion: vi.fn(),
+      onClearVersions: vi.fn(),
+      onManualFix: vi.fn(),
+      fixing: false,
+    };
+
+    const { rerender } = render(
+      <PreviewPanel {...props} doc={firstDoc} />,
+    );
+
+    const previousFrame = screen.getByTitle("AppiGen Sandbox Preview");
+
+    rerender(<PreviewPanel {...props} doc={secondDoc} />);
+
+    expect(screen.getByTitle("AppiGen Sandbox Preview")).not.toBe(previousFrame);
+  });
+
+  it("shows Ready only after the current preview iframe reports ready", () => {
+    render(
+      <PreviewPanel
+        isBuilding={false}
+        doc="<html><body>Ready</body></html>"
+        code="export default function App() { return <main>Ready</main>; }"
+        versions={[]}
+        onRestoreVersion={vi.fn()}
+        onDeleteVersion={vi.fn()}
+        onClearVersions={vi.fn()}
+        onManualFix={vi.fn()}
+        fixing={false}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading preview");
+
+    const frame = screen.getByTitle("AppiGen Sandbox Preview");
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { __appigen: true, kind: "ready" },
+          source: frame.contentWindow,
+        }),
+      );
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Ready");
+  });
+
+  it("shows preview runtime errors in the toolbar status", () => {
+    render(
+      <PreviewPanel
+        isBuilding={false}
+        doc="<html><body>App</body></html>"
+        code="export default function App() { return <main>App</main>; }"
+        versions={[]}
+        onRestoreVersion={vi.fn()}
+        onDeleteVersion={vi.fn()}
+        onClearVersions={vi.fn()}
+        onManualFix={vi.fn()}
+        fixing={false}
+      />,
+    );
+
+    const frame = screen.getByTitle("AppiGen Sandbox Preview");
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            __appigen: true,
+            kind: "error",
+            message: "Test preview error",
+          },
+          source: frame.contentWindow,
+        }),
+      );
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Preview error");
   });
 });
