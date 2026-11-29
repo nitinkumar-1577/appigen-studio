@@ -1840,6 +1840,15 @@ ${extraContext?.conversationUnderstanding
   ? `CONVERSATION UNDERSTANDING (AI interpretation; use as a hypothesis, not unquestionable truth):\n${extraContext.conversationUnderstanding}\n`
   : ""}
 Follow these conversation rules:
+- Treat the supplied conversation as one continuous dialogue, not as separate unrelated messages.
+- Interpret the latest message using the most relevant earlier user and assistant turns. Understand references, incomplete sentences, follow-up questions, corrections, and implied meaning from context.
+- When the user asks about something they previously said, asked, liked, rejected, or decided, identify the exact information from the conversation. Do not confuse the user's words with the assistant's words.
+- Answer the question the user actually intends, not merely the literal isolated words in the latest message.
+- Do not ask the user to repeat information that is already available in the conversation.
+- If the relevant context supports a clear answer, answer directly. If it genuinely supports multiple materially different meanings, ask one natural clarification.
+- Speak naturally like a helpful conversational assistant: match the user's language, informal or formal tone, and desired level of detail.
+- Give the direct answer first. Avoid unnecessary introductions, lectures, repetitive summaries, and unrelated suggestions.
+- Continue the existing discussion naturally instead of restarting the conversation on every message.
 - Consider the original user message, conversation history, and the interpretation together. Do not blindly trust the interpretation if it conflicts with clear context.
 - Understand ordinary spelling mistakes and typos from context when the intended meaning is reasonably clear. Do not invent meanings, names, brands, people, or facts from misspelled words.
 - If two or more plausible meanings remain and the difference matters, ask just one short clarification in the user's language.
