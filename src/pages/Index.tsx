@@ -1426,9 +1426,7 @@ const understandingStartedAt = Date.now();
       content,
     }));
 
-    if (session?.user?.id) {
-      try {
-    
+  
     const asksAboutArchivedConversation =
       /\b(?:do you remember|can you recall|what did (?:i|we) (?:say|ask|decide)|what was (?:the|our) (?:previous|last)|previous chat|earlier chat|past conversation|old conversation|last conversation|last time we|we (?:discussed|talked about) (?:before|earlier|last time)|i (?:told|asked) you (?:before|earlier|last time)|pichli chat|purani chat|pichli baat|yaad hai|yaad karo|humne pehle)\b/i.test(trimmed) ||
       /(?:पिछली बातचीत|पिछली चैट|पुरानी बातचीत|पुरानी चैट|याद है|याद करो|हमने पहले)/.test(trimmed);
