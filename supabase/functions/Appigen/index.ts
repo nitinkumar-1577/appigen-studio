@@ -1417,7 +1417,30 @@ function configuredSecret(name: string, fallbackName?: string): string | undefin
 }
 
 type ConversationTurn = { role: "user" | "assistant"; content: string };
+function selectConversationHistory(
+  turns: ConversationTurn[],
+  maxTurns = 200,
+  maxChars = 48000,
+  maxCharsPerTurn = 6000,
+): ConversationTurn[] {
+  const selected: ConversationTurn[] = [];
+  let remainingChars = maxChars;
 
+  for (let i = turns.length - 1; i >= 0 && selected.length < maxTurns; i--) {
+    const turn = turns[i];
+    if (!turn || (turn.role !== "user" && turn.role !== "assistant")) continue;
+
+    const content = turn.content.slice(-Math.min(maxCharsPerTurn, remainingChars));
+    if (!content) break;
+
+    selected.push({ role: turn.role, content });
+    remainingChars -= content.length;
+
+    if (remainingChars <= 0) break;
+  }
+
+  return selected.reverse();
+}
 function readProviderKeys(): Providers {
   return {
     groqKey: configuredSecret("GROQ_API_KEY"),
