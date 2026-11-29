@@ -1431,7 +1431,7 @@ const shouldLoadArchivedConversation = asksAboutArchivedConversation(trimmed);
      
 if (session?.user?.id && shouldLoadArchivedConversation) {
       try {
-        const archivedChats = await loadAccountConversationArchive(session.user.id, 40);
+  const archivedChats = await loadAccountConversationArchive(session.user.id, 100);
 
         const archivedTurns = archivedChats
           .filter((chat) => chat.projectId !== projectId)
@@ -1445,7 +1445,7 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
           .sort((a, b) => a.timestamp - b.timestamp);
 
            conversationContext = [
-          ...archivedTurns.slice(-16).map(({ role, content }) => ({ role, content })),
+        ...archivedTurns.slice(-32).map(({ role, content }) => ({ role, content })),
           ...conversationContext.slice(-24),
         ];
       } catch (error) {
