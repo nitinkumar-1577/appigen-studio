@@ -1491,12 +1491,19 @@ let understandingFallbackUsed = false;
           "feature_discussion",
         ] as const;
 
-       const resolvedBuildAllowed = shouldAllowResolvedBuild(
+      
+const resolvedBuildAllowed = shouldAllowResolvedBuild(
   fallbackIntent,
-  result.shouldBuild &&
-    result.isQuestion !== true &&
-    result.needsClarification !== true,
+  {
+    intent: result.intent,
+    shouldBuild: result.shouldBuild === true,
+    isQuestion: result.isQuestion === true,
+    needsClarification: result.needsClarification === true,
+    confidence:
+      typeof result.confidence === "number" ? result.confidence : 0,
+  },
 );
+
 
 intent = {
   ...fallbackIntent,
