@@ -1442,15 +1442,6 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
       "did", "does", "was", "were", "have", "had",
       "you", "your", "our", "we", "i", "me", "my",
       "kya", "kyu", "kaise", "kab", "kahan", "kaun",
-      "me", "mene", "maine", "humne", "tumne",
-      "tha", "thi", "the", "hai", "hain", "ho",
-      "kya", "bhi", "aur", "ko", "ka", "ki", "ke",
-      "pichli", "pichle", "purani", "purane", "pehle",
-      "phle", "yaad", "batao", "bolo", "bola",
-      "chat", "baat", "baatein", "conversation",
-      "previous", "earlier", "last", "remember", "recall",
-       "you", "your", "our", "we", "i", "me", "my",
-      "kya", "kyu", "kaise", "kab", "kahan", "kaun",
       "mene", "maine", "humne", "tumne",
       "tha", "thi", "hai", "hain", "ho",
       "bhi", "aur", "ko", "ka", "ki", "ke",
@@ -1482,7 +1473,7 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
           .toLocaleLowerCase()
           .normalize("NFKC");
 
-            const searchableTerms =
+        const searchableTerms =
           searchableText.match(/[\p{L}\p{N}]{3,}/gu) ?? [];
 
         const termCounts = new Map<string, number>();
@@ -1494,8 +1485,16 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
         const score = queryTerms.reduce(
           (total, term) => total + Math.min(termCounts.get(term) ?? 0, 5),
           0,
-        );0);
+        );
 
+        return { chat, score };
+      })
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          new Date(b.chat.updatedAt).getTime() -
+            new Date(a.chat.updatedAt).getTime(),
+      );
         return { chat, score };
       })
       .sort(
