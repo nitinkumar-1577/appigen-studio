@@ -1444,9 +1444,9 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
           )
           .sort((a, b) => a.timestamp - b.timestamp);
 
-        conversationContext = [
-          ...archivedTurns.slice(-24).map(({ role, content }) => ({ role, content })),
-          ...conversationContext.slice(-16),
+           conversationContext = [
+          ...archivedTurns.slice(-16).map(({ role, content }) => ({ role, content })),
+          ...conversationContext.slice(-24),
         ];
       } catch (error) {
         console.warn("Could not load previous conversation archive:", error);
