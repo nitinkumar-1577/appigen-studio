@@ -35,6 +35,7 @@ import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, dele
 import { computeChangeRecord, formatChangeRecord } from "@/lib/projects/changeTracking";
 import { formatUnderstandingForPrompt, understandProject } from "@/lib/projects/projectUnderstanding";
 import { detectConflicts, formatMemoryForPrompt, updateProjectMemory } from "@/lib/projects/projectMemory";
+import type { ProjectMemory } from "@/lib/projects/projectMemory";
 import { clearProjectVersions,saveProjectMemory, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectVersions, pauseBuildJob, persistActivity, persistProject, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, type DurableBuildJob } from "@/lib/projects/projectRepository";
 import {loadLatestAccountBuildJob, loadLatestActiveBuildJob, subscribeToActiveBuildJobs, loadStudioSession, saveStudioSession, subscribeToStudioSession, loadAccountConversationArchive } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
@@ -568,11 +569,9 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
         setMessages(saved.messages || []);
 
         if (saved.project_id) {
-          const project = await loadProject(saved.project_id, userId);
-          const project = await loadProject(saved.project_id, userId);
+         const project = await loadProject(saved.project_id, userId);
 if (disposed) return;
 writeProjectMemory(project.id, project.project_memory as ProjectMemory);
-          if (disposed) return;
 
           const projectVersions = await loadProjectVersions(project.id, userId);
           if (disposed) return;
@@ -664,8 +663,14 @@ const project = await loadProject(remote.project_id, userId);
 if (disposed || openedSavedProjectRef.current) return;
 writeProjectMemory(project.id, project.project_memory as ProjectMemory);
         try {
+          const project = await loadProject(remote.project_id, userId);
+if (disposed || openedSavedProjectRef.current) return;
+writeProjectMemory(project.id, project.project_memory as ProjectMemory);
        if (remote.project_id) {
   const project = await loadProject(remote.project_id, userId);
+         const project = await loadProject(remote.project_id, userId);
+if (disposed || openedSavedProjectRef.current) return;
+writeProjectMemory(project.id, project.project_memory as ProjectMemory);
   if (disposed || openedSavedProjectRef.current) return;
 
   const projectVersions = await loadProjectVersions(project.id, userId);
@@ -771,13 +776,14 @@ if (!savedSession || savedSession.active_build_job_id !== job.id) {
 
     
       if (restoringJobs.has(job.id)) return;
-const project = await loadProject(job.project_id, session.user.id);
-if (disposed) return;
-writeProjectMemory(project.id, project.project_memory as ProjectMemory);
+
       restoringJobs.add(job.id);
 
       try {
         const project = await loadProject(job.project_id, session.user.id);
+        const project = await loadProject(job.project_id, session.user.id);
+if (disposed) return;
+writeProjectMemory(project.id, project.project_memory as ProjectMemory);
         if (disposed) return;
 
         const projectVersions = await loadProjectVersions(
@@ -3927,9 +3933,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                       description: "Sign in to open your saved project.",
                       variant: "destructive",
                     });
-                    const project = await loadProject(p.id, userId);
-writeProjectMemory(project.id, project.project_memory as ProjectMemory);
-const projectVersions = await loadProjectVersions(p.id, userId);
+                  
                     return;
                   }
 
@@ -3937,6 +3941,7 @@ const projectVersions = await loadProjectVersions(p.id, userId);
                     try {
                       const userId = session.user.id;
                       const project = await loadProject(p.id, userId);
+                      writeProjectMemory(project.id, project.project_memory as ProjectMemory);
                       const projectVersions = await loadProjectVersions(p.id, userId);
                       const latestJob = await loadLatestBuildJob(project.id, userId);
 
