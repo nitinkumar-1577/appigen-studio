@@ -63,17 +63,17 @@ export const MyAppsPage = ({ onNavigate, onOpenSignIn, onOpenProject }: MyAppsPa
   const { user, session } = useApp();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
+const [rows, setRows] = useState<ProjectRow[]>(
+  () => session?.user.id
+    ? getCachedProjectRows(session.user.id) ?? []
+    : []
+);
+
 const [loading, setLoading] = useState(
   () => Boolean(
     session?.user.id &&
-    !projectRowsCache.has(session.user.id)
+    !getCachedProjectRows(session.user.id)
   )
-);
-
-const [rows, setRows] = useState<ProjectRow[]>(
-  () => session?.user.id
-    ? projectRowsCache.get(session.user.id) ?? []
-    : []
 );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -101,8 +101,7 @@ const load = useCallback(async () => {
     }
 
     const projects = await request;
-
-    projectRowsCache.set(userId, projects);
+saveCachedProjectRows(userId, projects);
     setRows(projects);
   } catch (error) {
     toast({
@@ -174,14 +173,13 @@ const handleDelete = async (id: string) => {
   const next = rows.filter((x) => x.id !== id);
 
   setRows(next);
-  if (userId) projectRowsCache.set(userId, next);
-
+  if (userId) saveCachedProjectRows(userId, next);
   try {
     await softDeleteProject(id, userId ?? "");
     toast({ title: "🗑️ Project deleted" });
   } catch (error) {
     setRows(prev);
-    if (userId) projectRowsCache.set(userId, prev);
+  if (userId) saveCachedProjectRows(userId, prev);
 
     toast({
       title: "Delete failed",
@@ -204,7 +202,7 @@ const handleRename = async (id: string) => {
   );
 
   setRows(updated);
-  projectRowsCache.set(userId, updated);
+ saveCachedProjectRows(userId, updated);
   setSavingRename(true);
 
   try {
@@ -213,7 +211,7 @@ const handleRename = async (id: string) => {
     toast({ title: "Project renamed" });
   } catch (error) {
     setRows(previous);
-    projectRowsCache.set(userId, previous);
+  saveCachedProjectRows(userId, previous);
 
     toast({
       title: "Rename failed",
