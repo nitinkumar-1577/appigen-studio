@@ -1504,13 +1504,72 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
       .filter((item) => queryTerms.length === 0 || item.score > 0)
       .slice(0, 4);
 
-    const archiveTurns = selectedChats.flatMap(({ chat }) =>
-      chat.messages.slice(-8).map(({ role, content, timestamp }) => ({
+  const archiveTurns = selectedChats.flatMap(({ chat }) => {
+  const messages = chat.messages;
+
+  if (queryTerms.length === 0) {
+    return messages.slice(-8).map(({ role, content, timestamp }) => ({
+      role,
+      content: `[Previous chat: ${chat.title}] ${content}`,
+      timestamp,
+    }));
+  }
+
+  const messageScores = messages.map((message, index) => {
+    const terms =
+      message.content
+        .toLocaleLowerCase()
+        .normalize("NFKC")
+        .match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+
+    const counts = new Map<string, number>();
+
+    for (const term of terms) {
+      counts.set(term, (counts.get(term) ?? 0) + 1);
+    }
+
+    const score = queryTerms.reduce(
+      (total, term) => total + Math.min(counts.get(term) ?? 0, 5),
+      0,
+    );
+
+    return { index, score };
+  });
+
+  const matchingIndexes = messageScores
+    .filter((item) => item.score > 0)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.index - a.index,
+    )
+    .slice(0, 4);
+
+  const selectedIndexes = new Set<number>();
+
+  for (const match of matchingIndexes) {
+    for (
+      let index = Math.max(0, match.index - 1);
+      index <= Math.min(messages.length - 1, match.index + 1);
+      index++
+    ) {
+      selectedIndexes.add(index);
+    }
+  }
+
+  return [...selectedIndexes]
+    .sort((a, b) => a - b)
+    .slice(-8)
+    .map((index) => {
+      const { role, content, timestamp } = messages[index];
+
+      return {
         role,
         content: `[Previous chat: ${chat.title}] ${content}`,
         timestamp,
-      })),
-    );
+      };
+    });
+});
     const archivedTurns = archiveTurns;
     conversationContext = [
       ...archivedTurns.map(({ role, content }) => ({ role, content })),
