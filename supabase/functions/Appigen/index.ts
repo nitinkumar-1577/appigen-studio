@@ -1878,6 +1878,12 @@ ${extraContext?.conversationUnderstanding
   ${conversationHistoryBlock
   ? `AUTHORITATIVE RECENT CONVERSATION HISTORY:\n${conversationHistoryBlock}\nUse this actual transcript to answer questions about earlier messages. Never claim that no earlier conversation exists when relevant messages are present.\n`
   : ""}
+  ARCHIVE RECALL SAFETY:
+- ARCHIVE_RECALL status describes only the account-wide previous-chat archive search. It does not describe the current conversation.
+- Always inspect the supplied recent conversation history before deciding that information is unavailable.
+- If the archive search found no match or failed, you may still find the answer in the current conversation history.
+- Never say the user never mentioned something merely because the archive search found no match.
+- If neither source contains the requested detail, honestly say it was not found in the available history. Never guess.
 Follow these conversation rules:
 - Treat the supplied conversation as one continuous dialogue, not as separate unrelated messages.
 - Interpret the latest message using the most relevant earlier user and assistant turns. Understand references, incomplete sentences, follow-up questions, corrections, and implied meaning from context.
