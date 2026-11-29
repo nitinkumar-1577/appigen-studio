@@ -1426,7 +1426,7 @@ const understandingStartedAt = Date.now();
       role,
       content,
     }));
-
+const recallPrompt = normalizeHinglishRecallPrompt(trimmed, conversationContext);
 
 const shouldLoadArchivedConversation = asksAboutArchivedConversation(trimmed);
 
@@ -1460,7 +1460,7 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
 
     const queryTerms = [
       ...new Set(
-        trimmed
+recallPrompt
           .toLocaleLowerCase()
           .normalize("NFKC")
         .match(/[\p{L}\p{N}]{3,}/gu)
@@ -1586,13 +1586,13 @@ const searchableTerms = (
 }
 
 
-  const fallbackIntent = analyzeIntent(trimmed, {
+  const fallbackIntent = analyzeIntent(recallPrompt, {
   hasExistingProject: Boolean(lastCode),
   conversation: conversationContext,
 });
     const generationSettings = readGenerationSettings();
       let intent = fallbackIntent;
-    let effectivePrompt = trimmed;
+    let effectivePrompt =recallPrompt;
 let understandingFallbackUsed = false;
     let conversationUnderstandingText = "";
     try {
