@@ -67,7 +67,18 @@ interface PreviewErrorState {
   message: string;
   stack?: string;
 }
+const getPreviewDocumentFingerprint = (source: string) => {
+  let firstHash = 2166136261;
+  let secondHash = 5381;
 
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source.charCodeAt(index);
+    firstHash = Math.imul(firstHash ^ character, 16777619);
+    secondHash = Math.imul(secondHash, 33) ^ character;
+  }
+
+  return `${source.length}-${(firstHash >>> 0).toString(36)}-${(secondHash >>> 0).toString(36)}`;
+};
 const buildTree = (appCode: string): FileNode => {
   const files = parseFileMarkers(appCode)?.files ?? {
     "src/App.tsx": appCode,
