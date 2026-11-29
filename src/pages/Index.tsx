@@ -1877,17 +1877,35 @@ if (!streamedAnswer.trim()) {
         setMessages(completedMessages);
         setPrompt("");
 
-        if (user && session?.user.id && projectId && lastCode) {
-          await persistProject({
-            projectId,
-            userId: session.user.id,
-            title: projectTitle,
-            prompt,
-            code: lastCode,
-            messages: completedMessages,
-            expectedUpdatedAt: projectUpdatedAt ?? undefined,
-          });
-        } else if (!user && lastCode) {
+      
+if (user && session?.user.id && projectId) {
+  try {
+    const savedId = await persistProject({
+      projectId,
+      userId: session.user.id,
+      title: projectTitle,
+      prompt: trimmed,
+      code: lastCode ?? "",
+      messages: completedMessages,
+      expectedUpdatedAt: projectUpdatedAt ?? undefined,
+    });
+
+    const savedProject = await loadProject(savedId, session.user.id);
+    setProjectUpdatedAt(savedProject.updated_at);
+    setLastSyncedCode(savedProject.code);
+    lastSyncedPromptRef.current = savedProject.prompt;
+    lastSyncedTitleRef.current = savedProject.title;
+    lastSyncedMessagesRef.current = JSON.stringify(savedProject.messages);
+  } catch (saveError) {
+    console.error("Could not save project conversation:", saveError);
+    toast({
+      title: "Chat save failed",
+      description: "The answer is visible, but could not be saved to this project yet.",
+      variant: "destructive",
+    });
+  }
+} else if (!user && lastCode) {
+
           writeProjectDraft({
             projectId: null,
             title: projectTitle,
