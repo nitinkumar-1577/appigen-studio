@@ -1,7 +1,4 @@
-import {
-  asksAboutArchivedConversation,
-  normalizeConversationSearchTerm,
-} from "@/lib/projects/conversationIntelligence";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImperativePanelGroupHandle } from "react-resizable-panels";
 import { Sidebar, type ViewKey } from "@/components/appigen/Sidebar";
@@ -42,7 +39,7 @@ import { clearProjectVersions, createProjectVersion, deleteProject, deleteProjec
 import {loadLatestAccountBuildJob, loadLatestActiveBuildJob, subscribeToActiveBuildJobs, loadStudioSession, saveStudioSession, subscribeToStudioSession, loadAccountConversationArchive } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
 import { trackAnonymousUsage } from "@/lib/telemetry";
-import { analyzeIntent, asksAboutArchivedConversation, intentSummary, isVagueNewAppPrompt, resolveFollowUp, responseLanguageInstruction, shouldAllowResolvedBuild } from "@/lib/projects/conversationIntelligence";
+import { analyzeIntent, asksAboutArchivedConversation,normalizeConversationSearchTerm, intentSummary, isVagueNewAppPrompt, resolveFollowUp, responseLanguageInstruction, shouldAllowResolvedBuild } from "@/lib/projects/conversationIntelligence";
 import {
   createActivityId,
   createBuildActivityEvent,
