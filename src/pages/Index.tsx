@@ -686,7 +686,7 @@ if (isRemoteStudioReset && projectId) {
   }, 600);
 
   return () => window.clearTimeout(timeoutId);
-
+}, [authReady, session?.user.id, projectId, projectTitle, prompt, messages]);
 
   useEffect(() => {
     if (!authReady || !session?.user.id) return;
