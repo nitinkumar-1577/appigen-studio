@@ -3961,7 +3961,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                   
                     return;
                   }
-
+  saveStudioWorkspaceSnapshot();
                   void (async () => {
                     try {
                       const userId = session.user.id;
@@ -3987,7 +3987,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                         activeJob = resumedJob;
                       }
 
-saveStudioWorkspaceSnapshot();
+
 
 const studioSnapshot = studioWorkspaceSnapshotRef.current;
 
