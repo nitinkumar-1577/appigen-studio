@@ -4110,8 +4110,8 @@ openedSavedProjectRef.current = true;
                       setMobileSidebarOpen(false);
                       setView("studio");
                       setSidebarActiveView("apps");
-                    setMobileStudioTab(
-  activeJob || !project.code?.trim() ? "chat" : "preview",
+                  setMobileStudioTab(
+  activeJob || hasGeneratedAppSource(project.code) ? "preview" : "chat",
 );
 
                       toast({
