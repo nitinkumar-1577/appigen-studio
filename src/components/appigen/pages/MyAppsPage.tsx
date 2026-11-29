@@ -114,7 +114,7 @@ saveCachedProjectRows(userId, projects);
     });
 
     // Purana cached data available ho to use preserve karo.
-    if (!projectRowsCache.has(userId)) {
+if (!getCachedProjectRows(userId)) {
       setRows([]);
     }
   } finally {
