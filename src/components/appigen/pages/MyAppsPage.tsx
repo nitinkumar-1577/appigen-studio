@@ -16,7 +16,8 @@ export type ProjectRow = {
   created_at: string;
   updated_at: string;
 };
-
+const projectRowsCache = new Map<string, ProjectRow[]>();
+const projectRowsInFlight = new Map<string, Promise<ProjectRow[]>>();
 interface MyAppsPageProps {
   onNavigate: (v: ViewKey) => void;
   onOpenSignIn: () => void;
@@ -33,23 +34,70 @@ export const MyAppsPage = ({ onNavigate, onOpenSignIn, onOpenProject }: MyAppsPa
   const { user, session } = useApp();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
-  const [loading, setLoading] = useState(true);
-  const [rows, setRows] = useState<ProjectRow[]>([]);
+const [loading, setLoading] = useState(
+  () => Boolean(
+    session?.user.id &&
+    !projectRowsCache.has(session.user.id)
+  )
+);
+
+const [rows, setRows] = useState<ProjectRow[]>(
+  () => session?.user.id
+    ? projectRowsCache.get(session.user.id) ?? []
+    : []
+);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [savingRename, setSavingRename] = useState(false);
+const load = useCallback(async () => {
+  const userId = session?.user.id;
 
-  const load = useCallback(async () => {
-    if (!user || !session?.user.id) { setRows([]); setLoading(false); return; }
+  if (!user || !userId) {
+    setRows([]);
+    setLoading(false);
+    return;
+  }
+
+  // Cached projects hain to loading screen dobara mat dikhao.
+  if (!projectRowsCache.has(userId)) {
     setLoading(true);
-    try {
-      setRows(await loadProjects(session.user.id));
-    } catch (error) {
-      toast({ title: "Couldn't load projects", description: error instanceof Error ? error.message : "Could not load your projects.", variant: "destructive" });
+  }
+
+  try {
+    let request = projectRowsInFlight.get(userId);
+
+    if (!request) {
+      request = loadProjects(userId);
+      projectRowsInFlight.set(userId, request);
+    }
+
+    const projects = await request;
+
+    projectRowsCache.set(userId, projects);
+    setRows(projects);
+  } catch (error) {
+    toast({
+      title: "Couldn't load projects",
+      description:
+        error instanceof Error
+          ? error.message
+          : "Could not load your projects.",
+      variant: "destructive",
+    });
+
+    // Purana cached data available ho to use preserve karo.
+    if (!projectRowsCache.has(userId)) {
       setRows([]);
     }
+  } finally {
+    if (projectRowsInFlight.has(userId)) {
+      projectRowsInFlight.delete(userId);
+    }
+
     setLoading(false);
-  }, [session?.user.id, user]);
+  }
+}, [session?.user.id, user]);
+ [session?.user.id, user]);
 
   useEffect(() => { void load(); }, [load]);
 
