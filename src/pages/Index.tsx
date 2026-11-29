@@ -1575,6 +1575,9 @@ const selectedChats = rankedChats
     });
 });
     const archivedTurns = archiveTurns;
+    archiveRecallStatus = archivedTurns.length > 0
+  ? `ARCHIVE_RECALL: Found ${archivedTurns.length} relevant messages in previous chats. Use these messages as evidence.`
+  : "ARCHIVE_RECALL: No matching previous messages were found. Do not guess what the user said; honestly explain that the available archive has no matching details and ask one short clarification if needed.";
     conversationContext = [
       ...archivedTurns.map(({ role, content }) => ({ role, content })),
       ...conversationContext.slice(-24),
