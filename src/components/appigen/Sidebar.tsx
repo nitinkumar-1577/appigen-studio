@@ -99,7 +99,7 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
     close?.();
   };
 
-  const SidebarBody = ({ mobile, overlay = false, onClose }: { mobile: boolean; overlay?: boolean; onClose?: () => void }) => {
+ const renderSidebarBody  = ({ mobile, overlay = false, onClose }: { mobile: boolean; overlay?: boolean; onClose?: () => void }) => {
     const expanded = mobile || overlay ? true : pinned;
     const compact = !expanded;
     const closeSidebar = () => (onClose ? onClose() : onMobileOpenChange(false));
@@ -218,8 +218,7 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
           "fixed inset-y-0 left-0 z-50 flex h-full w-64 flex-col border-r border-sidebar-border bg-sidebar shadow-elevated transition-transform duration-300 ease-out md:hidden",
           mobileOpen ? "translate-x-0" : "-translate-x-full pointer-events-none",
         )}
-      >
-        <SidebarBody mobile />
+      >{renderSidebarBody({ mobile: true })}
       </aside>
 {/* Desktop workspace hover sidebar */}
 {workspaceActive && (
@@ -246,11 +245,7 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
           aria-label="Workspace navigation"
         className="fixed inset-y-0 left-0 z-40 h-dvh w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar shadow-elevated animate-fade-in md:flex"
         >
-          <SidebarBody
-            mobile={false}
-            overlay
-            onClose={() => onOverlayOpenChange(false)}
-          />
+      {renderSidebarBody({ mobile: true })}
         </aside>
       )}
     </div>
@@ -266,7 +261,7 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
             pinned ? "w-60" : "w-[72px]",
           )}
         >
-          <SidebarBody mobile={false} />
+          {renderSidebarBody({ mobile: false })}
         </aside>
       )}
     </>
