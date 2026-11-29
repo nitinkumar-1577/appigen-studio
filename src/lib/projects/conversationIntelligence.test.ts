@@ -162,6 +162,25 @@ describe("conversation intelligence", () => {
     expect(hinglishReply.responseLanguage).toBe("hinglish");
     expect(hindiReply.responseLanguage).toBe("hi");
   });
+  
+it("inherits language for short ambiguous replies but respects clear language switches", () => {
+  expect(
+    detectResponseLanguage("ho", "Mujhe app ke features batao"),
+  ).toBe("hinglish");
+
+  expect(
+    detectResponseLanguage("theek hai", "मुझे ऐप के फीचर्स बताओ"),
+  ).toBe("hi");
+
+  expect(
+    detectResponseLanguage("What is this?", "Mujhe batao"),
+  ).toBe("en");
+
+  expect(
+    detectResponseLanguage("मुझे समझाओ", "What is this?"),
+  ).toBe("hi");
+});
+
   it("treats build instructions as build in all supported languages", () => {
     expect(analyzeIntent("Create a simple responsive To-Do app with add, complete, and delete task features.", { hasExistingProject: false }).shouldBuild).toBe(true);
 expect(analyzeIntent("Create an app with user authentication features.", { hasExistingProject: false }).shouldBuild).toBe(true);
