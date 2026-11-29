@@ -65,7 +65,37 @@ describe("resolved build safety", () => {
       }),
     ).toBe(false);
   });
+  it("blocks negative personal conversation from starting a build", () => {
+    const local = analyzeIntent("me kuch nhi chahta", {
+      hasExistingProject: false,
+    });
 
+    expect(
+      shouldAllowResolvedBuild(local, buildResult, "me kuch nhi chahta"),
+    ).toBe(false);
+
+    expect(
+      shouldAllowResolvedBuild(local, buildResult, "nhi ho"),
+    ).toBe(false);
+
+    expect(
+      shouldAllowResolvedBuild(local, buildResult, "tum mujhe nhi jante"),
+    ).toBe(false);
+  });
+
+  it("allows an explicit fix request despite negative wording", () => {
+    const local = analyzeIntent("login nahi chal raha, fix karo", {
+      hasExistingProject: true,
+    });
+
+    expect(
+      shouldAllowResolvedBuild(
+        local,
+        { ...buildResult, intent: "bug_fixing" },
+        "login nahi chal raha, fix karo",
+      ),
+    ).toBe(true);
+  });
    it("allows AI to resolve a clear build request despite the local question heuristic", () => {
     const local = analyzeIntent("Can you build me an expense tracker?", {
       hasExistingProject: false,
