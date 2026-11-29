@@ -1477,9 +1477,9 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
           .join(" ")
           .toLocaleLowerCase()
           .normalize("NFKC");
-
-        const searchableTerms =
-          searchableText.match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+const searchableTerms = (
+  searchableText.match(/[\p{L}\p{N}]{3,}/gu) ?? []
+).map((term) => normalizeConversationSearchTerm(term));
 
         const termCounts = new Map<string, number>();
 
@@ -1518,12 +1518,12 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
   }
 
   const messageScores = messages.map((message, index) => {
-    const terms =
-      message.content
-        .toLocaleLowerCase()
-        .normalize("NFKC")
-        .match(/[\p{L}\p{N}]{3,}/gu) ?? [];
-
+   const terms = (
+  message.content
+    .toLocaleLowerCase()
+    .normalize("NFKC")
+    .match(/[\p{L}\p{N}]{3,}/gu) ?? []
+).map((term) => normalizeConversationSearchTerm(term));
     const counts = new Map<string, number>();
 
     for (const term of terms) {
