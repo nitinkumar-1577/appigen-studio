@@ -416,11 +416,10 @@ if (event.source !== iframeRef.current?.contentWindow) {
     };
   }, [onPreviewRuntime, onThumbnailCapture]);
 
-  const previewKey = useMemo(
-    () =>
-      `${doc.length}-${doc.slice(0, 96)}-${refreshNonce}`,
-    [doc, refreshNonce],
-  );
+const previewKey = useMemo(
+  () => `${getPreviewDocumentFingerprint(doc)}-${refreshNonce}`,
+  [doc, refreshNonce],
+);
 
   const handleRefresh = () => {
     setPreviewError(null);
