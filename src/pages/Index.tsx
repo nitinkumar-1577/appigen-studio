@@ -569,6 +569,9 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
 
         if (saved.project_id) {
           const project = await loadProject(saved.project_id, userId);
+          const project = await loadProject(saved.project_id, userId);
+if (disposed) return;
+writeProjectMemory(project.id, project.project_memory as ProjectMemory);
           if (disposed) return;
 
           const projectVersions = await loadProjectVersions(project.id, userId);
@@ -657,7 +660,9 @@ if (isRemoteStudioReset && projectId) {
         ) {
           return;
         }
-
+const project = await loadProject(remote.project_id, userId);
+if (disposed || openedSavedProjectRef.current) return;
+writeProjectMemory(project.id, project.project_memory as ProjectMemory);
         try {
        if (remote.project_id) {
   const project = await loadProject(remote.project_id, userId);
@@ -766,7 +771,9 @@ if (!savedSession || savedSession.active_build_job_id !== job.id) {
 
     
       if (restoringJobs.has(job.id)) return;
-
+const project = await loadProject(job.project_id, session.user.id);
+if (disposed) return;
+writeProjectMemory(project.id, project.project_memory as ProjectMemory);
       restoringJobs.add(job.id);
 
       try {
@@ -3920,6 +3927,9 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                       description: "Sign in to open your saved project.",
                       variant: "destructive",
                     });
+                    const project = await loadProject(p.id, userId);
+writeProjectMemory(project.id, project.project_memory as ProjectMemory);
+const projectVersions = await loadProjectVersions(p.id, userId);
                     return;
                   }
 
