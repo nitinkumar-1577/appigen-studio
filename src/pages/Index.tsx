@@ -1496,9 +1496,17 @@ let understandingFallbackUsed = false;
           intent: allowedIntents.includes(result.intent)
             ? result.intent
             : fallbackIntent.intent,
-          shouldBuild: result.shouldBuild,
-          isQuestion: result.isQuestion === true,
-          needsClarification: result.needsClarification === true,
+                    shouldBuild: shouldAllowResolvedBuild(
+            fallbackIntent,
+            result.shouldBuild &&
+              result.isQuestion !== true &&
+              result.needsClarification !== true,
+          ),
+          isQuestion:
+            fallbackIntent.isQuestion || result.isQuestion === true,
+          needsClarification:
+            fallbackIntent.needsClarification ||
+            result.needsClarification === true,
         };
 
                if (
