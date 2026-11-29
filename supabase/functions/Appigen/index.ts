@@ -1019,7 +1019,12 @@ intent, shouldBuild, isQuestion, needsClarification,
 resolvedPrompt, confidence, reason.
 resolvedPrompt must preserve the user's actual request while making references understandable.
 If the target is genuinely unclear, set needsClarification true.
-Allowed intents: ${allowedIntents.join(", ")}.`,
+Set confidence to a number from 0 to 1 based on how clearly the user's intent is understood.
+Use confidence >= 0.85 when the request and its context clearly establish the intended action.
+Use confidence from 0.65 to 0.84 when the intent is clear but some minor details are inferred from context.
+Use confidence below 0.65 when the intent is uncertain.
+Do not lower confidence merely because the user uses short messages, Hindi, Hinglish, informal wording, or contextual follow-ups.
+Return shouldBuild, isQuestion, and needsClarification as strict boolean values.Allowed intents: ${allowedIntents.join(", ")}.`,
             },
             {
               role: "user",
