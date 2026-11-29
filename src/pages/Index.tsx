@@ -1803,7 +1803,7 @@ if (
     }
   
    
-    }
+    
 
     const selectedProject = selectedProjectAtSubmit.project;
     let selectedActiveJob = selectedProjectAtSubmit.activeJob;
