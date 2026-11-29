@@ -1453,6 +1453,8 @@ const understandingStartedAt = Date.now();
     const fallbackIntent = analyzeIntent(trimmed, {
       hasExistingProject: Boolean(lastCode),
     conversation: conversationContext,
+      const isSimpleGreeting =
+  /^(?:hi|hello|hey|heya|namaste|नमस्ते)(?:[\s,!?.]*(?:bolo|bol|please|simple|there))*[.!?]*$/i.test(trimmed);
     });
 
     const generationSettings = readGenerationSettings();
