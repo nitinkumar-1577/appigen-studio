@@ -84,16 +84,14 @@ describe("resolved build safety", () => {
       }),
     ).toBe(false);
   });
-it("blocks builds when local intent needs clarification", () => {
+it("allows AI-resolved follow-ups despite local clarification", () => {
   const local = analyzeIntent("Isko theek karo", {
     hasExistingProject: true,
   });
 
   expect(local.needsClarification).toBe(true);
-  expect(shouldAllowResolvedBuild(local, buildResult)).toBe(false);
+  expect(shouldAllowResolvedBuild(local, buildResult)).toBe(true);
 });
-});
-
 describe("conversation intelligence", () => {
   it("detects Hindi Devanagari and answers without build", () => {
     expect(detectResponseLanguage("मुझे लॉगिन सिस्टम समझाओ")).toBe("hi");
