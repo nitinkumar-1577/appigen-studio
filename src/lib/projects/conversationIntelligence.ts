@@ -117,13 +117,13 @@ const contextText = `${recentConversation}\nuser: ${prompt}`.toLowerCase();
     ?.content.toLowerCase() ?? "";
 
   const confirmsSuggestedBuild =
-    /^(?:haan|han|yes|yeah|ok|okay|achha|accha|theek hai|sure)\s+(?:ab\s+)?(?:bana do|bna do|banao|kar do|kardo|start karo|shuru karo|go ahead|please do)[.! ]*$/i.test(text);
+    /^(?:(?:haan|han|yes|yeah|ok|okay|achha|accha|theek hai|sure)|(?:हाँ|हां|जी|ठीक है|अच्छा))[, ]*(?:ab\s+)?(?:bana do|bna do|banao|kar do|kardo|start karo|shuru karo|go ahead|please do|बना दो|बना दीजिए|बना दीजिये|बनाइए|कर दो|कर दीजिए|शुरू करो|आगे बढ़ो)[.!?। ]*$/i.test(text);
 
   const assistantOfferedBuild =
-    /\b(should i build|shall i build|would you like me to build|i can build|want me to build|start building|build it|bana du|bana doon|bana deta|create it)\b/i.test(lastAssistantMessage);
+    /\b(should i build|shall i build|would you like me to build|i can build|want me to build|start building|build it|bana du|bana doon|bana deta|create it)\b|(?:क्या मैं|मैं).{0,100}(?:बना दूँ|बना सकता हूँ|तैयार कर दूँ|बना देता हूँ)|(?:shall i|should i).{0,60}(?:create|build)/i.test(lastAssistantMessage);
 
   const priorHasAppContext =
-    /\b(app|application|website|web ?site|project|calculator|todo|expense tracker|dashboard|portfolio|blog|store|shop|game|portal|system)\b/i.test(priorUserContext);
+    /\b(app|application|website|web ?site|project|calculator|todo|expense tracker|dashboard|portfolio|blog|store|shop|game|portal|system)\b|ऐप|वेबसाइट|परियोजना|कैलकुलेटर|खर्च|डैशबोर्ड|पोर्टफोलियो|गेम|दुकान/i.test(priorUserContext);
 
   const contextualBuildConfirmation =
     confirmsSuggestedBuild && assistantOfferedBuild && priorHasAppContext;
