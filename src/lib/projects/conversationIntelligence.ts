@@ -125,19 +125,15 @@ export function detectResponseLanguage(
 
   if (currentLanguage) return currentLanguage;
 
-  const shortOrAmbiguous =
-    !current || current.split(/\s+/).length <= 3;
+  // Keep the established conversation language when the current
+  // message is ambiguous, even if it contains several words.
+  for (let i = history.length - 1; i >= 0; i--) {
+    const previousLanguage = getClearLanguage(history[i]);
 
-  if (shortOrAmbiguous) {
-    for (let i = history.length - 1; i >= 0; i--) {
-      const previousLanguage = getClearLanguage(history[i]);
-
-      if (previousLanguage) return previousLanguage;
-    }
+    if (previousLanguage) return previousLanguage;
   }
 
-  return "en";
-}
+  return "en";}
 
 export function responseLanguageInstruction(language: ResponseLanguage): string {
   if (language === "hi") return "Respond in Hindi using Devanagari script. Do not switch to English or Roman Hindi unless quoting user text/code.";
