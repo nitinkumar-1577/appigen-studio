@@ -344,15 +344,12 @@ const restoreStudioWorkspaceSnapshot = () => {
 };
 
 const navigateView = (next: ViewKey) => {
-  // Restore the previous Studio workspace only when no saved project is open.
-if (
-  next === "studio" &&
-  !openedSavedProjectRef.current &&
-  studioWorkspaceSnapshotRef.current
-) {
-  restoreStudioWorkspaceSnapshot();
-  openedSavedProjectRef.current = false;
-}
+  
+  // Restore the previous Studio workspace when returning from a saved project.
+  if (next === "studio" && studioWorkspaceSnapshotRef.current) {
+    restoreStudioWorkspaceSnapshot();
+  }
+
   // Save Studio workspace only when moving directly from Studio to My Apps.
   if (
     next === "apps" &&
