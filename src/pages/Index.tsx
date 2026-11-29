@@ -1,3 +1,7 @@
+import {
+  asksAboutArchivedConversation,
+  normalizeConversationSearchTerm,
+} from "@/lib/projects/conversationIntelligence";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImperativePanelGroupHandle } from "react-resizable-panels";
 import { Sidebar, type ViewKey } from "@/components/appigen/Sidebar";
@@ -1459,8 +1463,8 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
         trimmed
           .toLocaleLowerCase()
           .normalize("NFKC")
-          .match(/[\p{L}\p{N}]{3,}/gu)
-          ?.filter((term) => !ignoredTerms.has(term)) ?? [],
+         .map((term) => normalizeConversationSearchTerm(term))
+.filter((term) => term.length >= 3 && !ignoredTerms.has(term)) ?? [],
       ),
     ];
 
