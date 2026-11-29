@@ -100,10 +100,37 @@ const contextText = `${recentConversation}\nuser: ${prompt}`.toLowerCase();
     return { intent: "clarification", responseLanguage, shouldBuild: false, isQuestion: false, needsClarification: false, confidence: 0.7, reasons: [...reasons, "short-ack"] };
   }
 
+
   const isQuestion = isQuestionLike(text) || (PLANNING_DISCUSS.test(lower) && !/\b(ab|abhi|now)\b.*\b(bana|banao|bnao|build|create|add)\b/i.test(lower));
   const wantsUndo = UNDO_REVERT.test(lower);
-  const wantsBuild = EXPLICIT_BUILD.test(lower);
+
+  const priorUserContext = (options.conversation ?? [])
+    .filter((message) => message.role === "user")
+    .slice(-4)
+    .map((message) => message.content)
+    .join("\n")
+    .toLowerCase();
+
+  const lastAssistantMessage = [...(options.conversation ?? [])]
+    .reverse()
+    .find((message) => message.role === "assistant")
+    ?.content.toLowerCase() ?? "";
+
+  const confirmsSuggestedBuild =
+    /^(?:haan|han|yes|yeah|ok|okay|achha|accha|theek hai|sure)\s+(?:ab\s+)?(?:bana do|bna do|banao|kar do|kardo|start karo|shuru karo|go ahead|please do)[.! ]*$/i.test(text);
+
+  const assistantOfferedBuild =
+    /\b(should i build|shall i build|would you like me to build|i can build|want me to build|start building|build it|bana du|bana doon|bana deta|create it)\b/i.test(lastAssistantMessage);
+
+  const priorHasAppContext =
+    /\b(app|application|website|web ?site|project|calculator|todo|expense tracker|dashboard|portfolio|blog|store|shop|game|portal|system)\b/i.test(priorUserContext);
+
+  const contextualBuildConfirmation =
+    confirmsSuggestedBuild && assistantOfferedBuild && priorHasAppContext;
+
+  const wantsBuild = EXPLICIT_BUILD.test(lower) || contextualBuildConfirmation;
   const wantsEdit = EDIT_FOLLOWUP.test(lower);
+
   const bug = BUG_REPORT.test(lower);
   const explicitNew = NEW_APP_EXPLICIT.test(lower);
   const conversationalStatement = /\b(main|mein|mai|ek baat|baat kehna|bat kehna|kehna chahta|kehna chahti|bolna chahta|bolna chahti|kuch kehna|kuch bolna|sunna|sun lo|share karna)\b/i.test(lower)
