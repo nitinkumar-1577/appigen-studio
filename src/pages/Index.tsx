@@ -109,6 +109,25 @@ export const createInitialStudioState = () => ({
   mobileTab: "chat" as const,
 });
 
+export const hasGeneratedAppSource = (
+  code: string | null | undefined,
+) => {
+  if (!code?.trim()) return false;
+
+  const source = code
+    .replace(/^\s*\/\/\s*FILE:[^\n]*(?:\n|$)/gim, "")
+    .trim();
+
+  if (!source) return false;
+
+  const normalized = source.replace(/\s+/g, " ").trim();
+
+  const isDefaultStarter =
+    /^(?:import React from ['"]react['"]; )?const App = \(\) => \{ return \( <div> <h1>Hello, World!<\/h1> <\/div> \); \}; export default App;$/.test(normalized);
+
+  return !isDefaultStarter;
+};
+
 export const removePromptConversationBlocks = (messages: ChatMessage[], promptText: string) => {
   const result: ChatMessage[] = [];
   let removing = false;
@@ -256,8 +275,7 @@ const [activityExplanation, setActivityExplanation] = useState<string | undefine
 const buildFilesRef = useRef<BuildFileProgress[]>([]);
 const buildTimelineRef = useRef<string[]>([]);
 const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-const hasGeneratedAppCode = Boolean(lastCode?.trim());
-const showPreview = hasGeneratedAppCode || isGeneratingApp;
+const hasGeneratedAppCode = hasGeneratedAppSource(lastCode);const showPreview = hasGeneratedAppCode || isGeneratingApp;
 const hasAppWorkspace = hasGeneratedAppCode || isGeneratingApp;
 
 const hasStartedProject =
