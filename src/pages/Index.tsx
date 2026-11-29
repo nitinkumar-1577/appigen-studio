@@ -776,12 +776,14 @@ if (!savedSession || savedSession.active_build_job_id !== job.id) {
 
       restoringJobs.add(job.id);
 
-      try {
+            try {
         const project = await loadProject(job.project_id, session.user.id);
-        const project = await loadProject(job.project_id, session.user.id);
-if (disposed) return;
-writeProjectMemory(project.id, project.project_memory as ProjectMemory);
         if (disposed) return;
+
+        writeProjectMemory(
+          project.id,
+          project.project_memory as ProjectMemory,
+        );
 
         const projectVersions = await loadProjectVersions(
           job.project_id,
