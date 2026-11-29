@@ -3989,8 +3989,6 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
 
 
 
-partialBuildRef.current = null;
-openedSavedProjectRef.current = true;
 
 partialBuildRef.current = null;
 openedSavedProjectRef.current = true;
