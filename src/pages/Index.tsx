@@ -1427,7 +1427,7 @@ const understandingStartedAt = Date.now();
       content,
     }));
 const recallPrompt = normalizeHinglishRecallPrompt(trimmed, conversationContext);
-
+let archiveRecallStatus = "";
 const shouldLoadArchivedConversation = asksAboutArchivedConversation(trimmed);
 
 if (session?.user?.id && shouldLoadArchivedConversation) {
