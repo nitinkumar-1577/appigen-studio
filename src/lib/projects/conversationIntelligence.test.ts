@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import {
+  analyzeIntent,
+  asksAboutArchivedConversation,
+  detectResponseLanguage,
+  intentSummary,
+  responseLanguageInstruction,
+} from "./conversationIntelligence";
 import { analyzeIntent, detectResponseLanguage, intentSummary, responseLanguageInstruction } from "./conversationIntelligence";
 
 describe("conversation intelligence", () => {
@@ -108,5 +114,22 @@ describe("vague new-app prompts", () => {
     expect(isVagueNewAppPrompt("Mere liye ek expense tracker banao")).toBe(false);
     expect(isVagueNewAppPrompt("Build a todo app with categories")).toBe(false);
     expect(isVagueNewAppPrompt("Isko professional banao")).toBe(true);
+  });
+});
+
+describe("archived conversation recall detection", () => {
+  it("detects explicit requests to recall previous chats", () => {
+    expect(asksAboutArchivedConversation("Do you remember our previous chat?")).toBe(true);
+    expect(asksAboutArchivedConversation("What did we discuss last time?")).toBe(true);
+    expect(asksAboutArchivedConversation("Pichli chat yaad hai?")).toBe(true);
+    expect(asksAboutArchivedConversation("हमने पिछली बातचीत में क्या तय किया था?")).toBe(true);
+  });
+
+  it("does not load archived chats for normal conversation or project follow-ups", () => {
+    expect(asksAboutArchivedConversation("HI")).toBe(false);
+    expect(asksAboutArchivedConversation("How are you?")).toBe(false);
+    expect(asksAboutArchivedConversation("Explain how authentication works")).toBe(false);
+    expect(asksAboutArchivedConversation("Ab isme login add kar do")).toBe(false);
+    expect(asksAboutArchivedConversation("What does this button do?")).toBe(false);
   });
 });
