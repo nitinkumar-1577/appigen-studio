@@ -152,8 +152,8 @@ export function asksAboutArchivedConversation(prompt: string): boolean {
   const recallTerms =
     /\b(remember|recall|memory|yaad|pich|purani|purane|pehl|pahl|phl|last|previous|earlier|old|archive|history|history)\w*\b/i;
 
-  const conversationTerms =
-    /\b(chat|conversation|discussion|baat|baatein|talk|discuss|discussed|bola|boli|kaha|ka[h]?a|bataya|bataya|bata[iy]|pucha|poocha|asked|told|said|humne|maine|tumne)\w*\b/i;
+    const conversationTerms =
+    /\b(chat|conversation|discussion|baat|baatein|talk|discuss|discussed|bola|boli|kaha|ka[h]?a|kha|khaa|bataya|bta|bata[iy]|pucha|puchha|puch|poocha|asked|told|said|humne|maine|tumne)\w*\b/i;
 
   const directRecall =
     /\b(do you remember|can you recall|what did (?:i|we) (?:say|ask|decide|discuss)|what was (?:the|our) (?:previous|last)|last time we|i (?:told|asked) you|we (?:discussed|talked) earlier|yaad hai|yaad karo|humne pehle|maine pehle|pichli chat|purani chat|pichli baat)\b/i;
