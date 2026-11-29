@@ -1491,30 +1491,33 @@ let understandingFallbackUsed = false;
           "feature_discussion",
         ] as const;
 
-        intent = {
-          ...fallbackIntent,
-          intent: allowedIntents.includes(result.intent)
-            ? result.intent
-            : fallbackIntent.intent,
-                    shouldBuild: shouldAllowResolvedBuild(
-            fallbackIntent,
-            result.shouldBuild &&
-              result.isQuestion !== true &&
-              result.needsClarification !== true,
-          ),
-          isQuestion:
-            fallbackIntent.isQuestion || result.isQuestion === true,
-          needsClarification:
-            fallbackIntent.needsClarification ||
-            result.needsClarification === true,
-        };
+       const resolvedBuildAllowed = shouldAllowResolvedBuild(
+  fallbackIntent,
+  result.shouldBuild &&
+    result.isQuestion !== true &&
+    result.needsClarification !== true,
+);
 
-               if (
-          typeof result.resolvedPrompt === "string" &&
-          result.resolvedPrompt.trim()
-        ) {
-          effectivePrompt = result.resolvedPrompt.trim();
-        }
+intent = {
+  ...fallbackIntent,
+  intent:
+    resolvedBuildAllowed && allowedIntents.includes(result.intent)
+      ? result.intent
+      : fallbackIntent.intent,
+  shouldBuild: resolvedBuildAllowed,
+  isQuestion: fallbackIntent.isQuestion || result.isQuestion === true,
+  needsClarification:
+    fallbackIntent.needsClarification ||
+    (fallbackIntent.shouldBuild && result.needsClarification === true),
+};
+
+if (
+  resolvedBuildAllowed &&
+  typeof result.resolvedPrompt === "string" &&
+  result.resolvedPrompt.trim()
+) {
+  effectivePrompt = result.resolvedPrompt.trim();
+}
       } else {
         understandingFallbackUsed = true;
       }
