@@ -142,9 +142,32 @@ export function responseLanguageInstruction(language: ResponseLanguage): string 
 }
 
 export function asksAboutArchivedConversation(prompt: string): boolean {
-  return /\b(?:do you remember|can you recall|what did (?:i|we) (?:say|ask|decide|discuss)|what was (?:the|our) (?:previous|last)|previous chat|earlier chat|past conversation|old conversation|last conversation|last time we|we (?:discussed|talked about) (?:before|earlier|last time)|i (?:told|asked) you (?:before|earlier|last time)|pichli chat|purani chat|pichli baat|yaad hai|yaad karo|humne pehle)\b/i.test(prompt) ||
-    /(?:पिछली बातचीत|पिछली चैट|पुरानी बातचीत|पुरानी चैट|याद है|याद करो|हमने पहले)/.test(prompt);
+  const normalized = prompt
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const recallTerms =
+    /\b(remember|recall|memory|yaad|pich|purani|purane|pehl|pahl|phl|last|previous|earlier|old|archive|history|history)\w*\b/i;
+
+  const conversationTerms =
+    /\b(chat|conversation|discussion|baat|baatein|talk|discuss|discussed|bola|boli|kaha|ka[h]?a|bataya|bataya|bata[iy]|pucha|poocha|asked|told|said|humne|maine|tumne)\w*\b/i;
+
+  const directRecall =
+    /\b(do you remember|can you recall|what did (?:i|we) (?:say|ask|decide|discuss)|what was (?:the|our) (?:previous|last)|last time we|i (?:told|asked) you|we (?:discussed|talked) earlier|yaad hai|yaad karo|humne pehle|maine pehle|pichli chat|purani chat|pichli baat)\b/i;
+
+  const hindiRecall =
+    /(?:पिछली बातचीत|पिछली चैट|पुरानी बातचीत|पुरानी चैट|याद है|याद करो|हमने पहले|मैंने पहले)/;
+
+  return (
+    directRecall.test(normalized) ||
+    hindiRecall.test(normalized) ||
+    (recallTerms.test(normalized) && conversationTerms.test(normalized))
+  );
 }
+
 
 const QUESTION_CUES = /^(?:\s*(?:why|how|what|where|which|when|who|can|could|would|should|is|are|do|does|did|will|explain|tell me|show me|describe|help me understand)\b)|\b(kya|kyu|kyun|kaise|kese|kaisa|kaisi|kab|kahan|kaun|batao|bata|btao|samjhao|samjha|samajh|smajh|samjh|explain karo|bata do|kaam kaise|kaise kaam|kese kaam)\b|[?？]\s*$|क्या|क्यों|कैसे|कैसा|कैसी|कब|कहाँ|कौन|बताओ|समझाओ/i;
 const EXPLICIT_BUILD = /\b(build|create|generate|develop|scaffold|implement|code|make me|make a|create a|build a|develop a|start building|app bana|website bana|project bana|app banao|bana do|banado|bnao|bna do|bana ke do|create kar do|implement kar do|add kar do|add kr do|add krdo|feature bana|login bana|system bana|page bana)\b|ऐप बनाओ|बना दो|बनाइए|तैयार करो|इम्प्लीमेंट करो|जोड़ दो|लागू करो/i;
