@@ -386,6 +386,20 @@ describe("archived conversation recall detection", () => {
     expect(asksAboutArchivedConversation("हमने पिछली बातचीत में क्या तय किया था?")).toBe(true);
   });
 
+  it("detects typo-heavy Hinglish references to earlier conversations", () => {
+    expect(
+      asksAboutArchivedConversation("pichli wali chat me mene kya bola tha"),
+    ).toBe(true);
+
+    expect(
+      asksAboutArchivedConversation("phle humne kya discuss kiya tha"),
+    ).toBe(true);
+
+    expect(
+      asksAboutArchivedConversation("purani baat yaad hai kya"),
+    ).toBe(true);
+  });
+
   it("does not load archived chats for normal conversation or project follow-ups", () => {
     expect(asksAboutArchivedConversation("HI")).toBe(false);
     expect(asksAboutArchivedConversation("How are you?")).toBe(false);
