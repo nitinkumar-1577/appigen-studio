@@ -43,6 +43,7 @@ export function shouldAllowResolvedBuild(
     needsClarification: boolean;
     confidence: number;
   },
+    prompt?: string,
 ): boolean {
   const buildIntents: ConversationIntent[] = [
     "new_app_creation",
@@ -53,6 +54,7 @@ export function shouldAllowResolvedBuild(
   ];
 
   return (
+    !isNegativeConversation(prompt) &&
     aiResult.shouldBuild &&
     buildIntents.includes(aiResult.intent) &&
     !aiResult.isQuestion &&
