@@ -38,8 +38,7 @@ import { clearProjectVersions, createProjectVersion, deleteProject, deleteProjec
 import {loadLatestAccountBuildJob, loadLatestActiveBuildJob, subscribeToActiveBuildJobs, loadStudioSession, saveStudioSession, subscribeToStudioSession, loadAccountConversationArchive } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
 import { trackAnonymousUsage } from "@/lib/telemetry";
-import { analyzeIntent, asksAboutArchivedConversation, intentSummary, isVagueNewAppPrompt, resolveFollowUp, responseLanguageInstruction } from "@/lib/projects/conversationIntelligence";
-import {
+import { analyzeIntent, asksAboutArchivedConversation, intentSummary, isVagueNewAppPrompt, resolveFollowUp, responseLanguageInstruction, shouldAllowResolvedBuild } from "@/lib/projects/conversationIntelligence";import {
   createActivityId,
   createBuildActivityEvent,
   updateBuildActivityEvent,
