@@ -67,9 +67,7 @@ export type Database = {
           updated_at: string
           user_id: string
           version_counter: number
-          messages: Json
-          project_memory: Json
-          prompt: string
+         
         }
         Insert: {
           code: string
@@ -77,8 +75,7 @@ export type Database = {
           deleted_at?: string | null
           files?: Json
           id?: string
-          messages?: Json
-          prompt: string
+       
           thumbnail?: string | null
           title?: string
           updated_at?: string
@@ -94,8 +91,7 @@ export type Database = {
           deleted_at?: string | null
           files?: Json
           id?: string
-          messages?: Json
-          prompt?: string
+         
           thumbnail?: string | null
           title?: string
           updated_at?: string
