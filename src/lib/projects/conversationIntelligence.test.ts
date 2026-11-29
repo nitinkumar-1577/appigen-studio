@@ -66,13 +66,14 @@ describe("resolved build safety", () => {
     ).toBe(false);
   });
 
-  it("blocks a question identified by the local safety check", () => {
-    const local = analyzeIntent("How does authentication work?", {
-      hasExistingProject: true,
+   it("allows AI to resolve a clear build request despite the local question heuristic", () => {
+    const local = analyzeIntent("Can you build me an expense tracker?", {
+      hasExistingProject: false,
     });
-    expect(shouldAllowResolvedBuild(local, buildResult)).toBe(false);
-  });
 
+    expect(local.isQuestion).toBe(true);
+    expect(shouldAllowResolvedBuild(local, buildResult)).toBe(true);
+  });
   it("blocks AI decisions that do not approve building", () => {
     const local = analyzeIntent("Create a todo app", {
       hasExistingProject: false,
