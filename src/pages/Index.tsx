@@ -1460,7 +1460,8 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
         trimmed
           .toLocaleLowerCase()
           .normalize("NFKC")
-         .map((term) => normalizeConversationSearchTerm(term))
+        .match(/[\p{L}\p{N}]{3,}/gu)
+?.map((term) => normalizeConversationSearchTerm(term))
 .filter((term) => term.length >= 3 && !ignoredTerms.has(term)) ?? [],
       ),
     ];
