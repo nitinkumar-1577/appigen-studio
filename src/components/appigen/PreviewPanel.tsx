@@ -317,7 +317,9 @@ export const PreviewPanel = ({
       if (!data || data.__appigen !== true) {
         return;
       }
-
+if (event.source !== iframeRef.current?.contentWindow) {
+  return;
+}
       const kind = String(data.kind || "");
 
       if (kind === "ready") {
