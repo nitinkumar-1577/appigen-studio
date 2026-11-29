@@ -1745,6 +1745,11 @@ if (
   (Boolean(lastCode) && !isNewAppPrompt(trimmed));
     const clarifyFirst = intent.needsClarification;
     const questionMode = !intent.shouldBuild || clarifyFirst;
+    if (selectedProjectAtSubmit && !questionMode) {
+  if (!studioWorkspaceSnapshotRef.current) {
+    saveStudioWorkspaceSnapshot();
+  }
+}
     const buildStartedAt = Date.now();
     
 
