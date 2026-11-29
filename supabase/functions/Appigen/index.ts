@@ -2200,30 +2200,24 @@ Deno.serve(async (req) => {
       }
 
       const code = typeof body.code === "string" ? body.code : "";
-      const conversation: ConversationTurn[] = Array.isArray(body.conversation)
-? selectConversationHistory(
-    body.conversation.filter(
-      (turn): turn is ConversationTurn =>
-        isRecord(turn) &&
-        (turn.role === "user" || turn.role === "assistant") &&
-        typeof turn.content === "string"
-    ).map((turn) => ({
-      role: turn.role,
-      content: turn.content,
-    })),
-    200,
-    48000,
-    6000,
-  )
-            .filter((turn): turn is Record<string, unknown> =>
-              isRecord(turn) &&
-              (turn.role === "user" || turn.role === "assistant") &&
-              typeof turn.content === "string")
-            .map((turn) => ({
-              role: turn.role as "user" | "assistant",
-              content: (turn.content as string).slice(0, 2400),
-            }))
-        : [];
+     const conversation: ConversationTurn[] = Array.isArray(body.conversation)
+  ? selectConversationHistory(
+      body.conversation
+        .filter(
+          (turn): turn is Record<string, unknown> =>
+            isRecord(turn) &&
+            (turn.role === "user" || turn.role === "assistant") &&
+            typeof turn.content === "string"
+        )
+        .map((turn) => ({
+          role: turn.role as "user" | "assistant",
+          content: turn.content as string,
+        })),
+      200,
+      48000,
+      6000,
+    )
+  : [];
 
       const contextBrief = projectContextBrief(code || undefined, prompt, body);
       const projectContext = [
