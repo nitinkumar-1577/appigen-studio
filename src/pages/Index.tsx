@@ -2800,7 +2800,14 @@ patchPlanEvent(reviewEventId, {
 
             const authoritative = await loadProject(savedId, uid);
             setProjectUpdatedAt(authoritative.updated_at);
-            await saveProjectMemory(savedId, uid, updatedMemory);
+        const persistedMemory: ProjectMemory = {
+  ...updatedMemory,
+  projectId: savedId,
+  projectKey: savedId,
+};
+
+writeProjectMemory(savedId, persistedMemory);
+await saveProjectMemory(savedId, uid, persistedMemory);
             if (!editMode) {
               const initialVersion = await createProjectVersion({
                 projectId: savedId,
