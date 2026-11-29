@@ -139,36 +139,64 @@ const load = useCallback(async () => {
     );
   }
 
-  const handleDelete = async (id: string) => {
-    const prev = rows;
-    setRows((r) => r.filter((x) => x.id !== id));
-    try {
-      await softDeleteProject(id, session?.user.id ?? "");
-      toast({ title: "🗑️ Project deleted" });
-    } catch (error) {
-      setRows(prev);
-      toast({ title: "Delete failed", description: error instanceof Error ? error.message : "The project could not be deleted.", variant: "destructive" });
-    }
-  };
+const handleDelete = async (id: string) => {
+  const userId = session?.user.id;
+  const prev = rows;
+  const next = rows.filter((x) => x.id !== id);
 
-  const handleRename = async (id: string) => {
-    const title = editTitle.trim();
-    if (!title || !session?.user.id) return;
-    const previous = rows;
-    setRows((current) => current.map((row) => row.id === id ? { ...row, title } : row));
-    setSavingRename(true);
-    try {
-      await renameProject(id, session.user.id, title);
-      setEditingId(null);
-      toast({ title: "Project renamed" });
-    } catch (error) {
-      setRows(previous);
-      toast({ title: "Rename failed", description: error instanceof Error ? error.message : "The project name could not be updated.", variant: "destructive" });
-    } finally {
-      setSavingRename(false);
-    }
-  };
+  setRows(next);
+  if (userId) projectRowsCache.set(userId, next);
 
+  try {
+    await softDeleteProject(id, userId ?? "");
+    toast({ title: "🗑️ Project deleted" });
+  } catch (error) {
+    setRows(prev);
+    if (userId) projectRowsCache.set(userId, prev);
+
+    toast({
+      title: "Delete failed",
+      description: error instanceof Error
+        ? error.message
+        : "The project could not be deleted.",
+      variant: "destructive",
+    });
+  }
+};
+const handleRename = async (id: string) => {
+  const title = editTitle.trim();
+  const userId = session?.user.id;
+
+  if (!title || !userId) return;
+
+  const previous = rows;
+  const updated = rows.map((row) =>
+    row.id === id ? { ...row, title } : row
+  );
+
+  setRows(updated);
+  projectRowsCache.set(userId, updated);
+  setSavingRename(true);
+
+  try {
+    await renameProject(id, userId, title);
+    setEditingId(null);
+    toast({ title: "Project renamed" });
+  } catch (error) {
+    setRows(previous);
+    projectRowsCache.set(userId, previous);
+
+    toast({
+      title: "Rename failed",
+      description: error instanceof Error
+        ? error.message
+        : "The project name could not be updated.",
+      variant: "destructive",
+    });
+  } finally {
+    setSavingRename(false);
+  }
+};
   return (
     <div className="h-full overflow-auto">
       <div className="mx-auto max-w-6xl space-y-6 p-8">
