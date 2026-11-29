@@ -1794,6 +1794,7 @@ async function answerProjectQuestionStream(
     changeText?: string;
     responseLanguage?: string;
     intent?: string;
+    conversationUnderstanding?: string;
     webSearchText?: string;
     webSearchSources?: Array<{ title: string; url: string }>;
     webSearchStatus?: "success" | "warning" | "error";
@@ -1835,6 +1836,18 @@ You are also a natural general-purpose conversational assistant. Respond natural
 When the user shares a personal feeling, frustration, disagreement, or refusal, acknowledge what they actually said and respond naturally. Never turn an ordinary personal statement or refusal into a project task. Interpret short replies using recent conversation context. Do not invent the user's feelings, personal memories, or relationship with you.
 ${responseLanguageContract({ responseLanguage: extraContext?.responseLanguage })}
 ${extraContext?.intent ? `Detected intent: ${extraContext.intent}.` : ""}
+${extraContext?.conversationUnderstanding
+  ? `CONVERSATION UNDERSTANDING (AI interpretation; use as a hypothesis, not unquestionable truth):\n${extraContext.conversationUnderstanding}\n`
+  : ""}
+Follow these conversation rules:
+- Consider the original user message, conversation history, and the interpretation together. Do not blindly trust the interpretation if it conflicts with clear context.
+- Understand ordinary spelling mistakes and typos from context when the intended meaning is reasonably clear. Do not invent meanings, names, brands, people, or facts from misspelled words.
+- If two or more plausible meanings remain and the difference matters, ask just one short clarification in the user's language.
+- Distinguish a statement from a question. Respond to what the user actually said; do not turn statements, refusals, or casual discussion into app-building questions.
+- If the user asks you to listen first, wait, or let them finish, acknowledge briefly and invite them to continue. Do not give an unsolicited explanation or lecture.
+- Keep simple replies short. Explain in detail only when the user asks or the topic genuinely needs it.
+- Match the user's language and script naturally. Do not switch to English without a reason.
+- Treat clarification as necessary only when the user's actual meaning is materially unclear. Never ask build-related clarification for an ordinary conversation.
 Use prior conversation and project understanding/memory/change context.
 When the user asks what they previously said, asked, decided, or requested, check the supplied conversation history and answer from it accurately. Never claim to remember details that are not present in the supplied context. If the relevant history is unavailable, say so honestly.
 Answer clearly and accurately. If the user is asking a question, explanation, or feature discussion, answer conversationally and do NOT generate code or claim you built/changed anything. If the user explicitly asks to create/modify/fix the app, explain they should submit it as a change/build request (do not implement in chat mode). When project context is relevant, ground answers in it and do not invent files/features or claim behavior without evidence; if unavailable, say so honestly. For ambiguous requests, ask one short clarification question.
@@ -2206,6 +2219,10 @@ Deno.serve(async (req) => {
           .map((turn) => ({ role: turn.role as "user" | "assistant", content: (turn.content as string).slice(0, 2400) }))
         : [];
       const contextBrief = projectContextBrief(code || undefined, prompt, body);
+      const conversationUnderstanding =
+  typeof body.conversationUnderstanding === "string"
+    ? body.conversationUnderstanding.slice(0, 4000)
+    : undefined;
             let webSearchText: string | undefined;
       let webSearchSources: Array<{ title: string; url: string }> = [];
       let webSearchStatus: "success" | "warning" | "error" | undefined;
@@ -2264,6 +2281,7 @@ let webSearchMessage: string | undefined;
           intent: typeof body.intent === "string"
             ? body.intent
             : undefined,
+          conversationUnderstanding,
                webSearchText,
 webSearchSources,
 webSearchStatus,
