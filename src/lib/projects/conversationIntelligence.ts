@@ -21,17 +21,35 @@ export interface IntentAnalysis {
   confidence: number;
   reasons: string[];
 }
+
 export function shouldAllowResolvedBuild(
   localIntent: IntentAnalysis,
-  aiShouldBuild: boolean,
+  aiResult: {
+    intent: ConversationIntent;
+    shouldBuild: boolean;
+    isQuestion: boolean;
+    needsClarification: boolean;
+    confidence: number;
+  },
 ): boolean {
+  const buildIntents: ConversationIntent[] = [
+    "new_app_creation",
+    "existing_project_edit",
+    "follow_up_modification",
+    "bug_fixing",
+    "undo_revert",
+  ];
+
   return (
-    localIntent.shouldBuild &&
-    aiShouldBuild &&
-    !localIntent.isQuestion &&
-    !localIntent.needsClarification
+    aiResult.shouldBuild &&
+    buildIntents.includes(aiResult.intent) &&
+    !aiResult.isQuestion &&
+    !aiResult.needsClarification &&
+    aiResult.confidence >= 0.65 &&
+    !localIntent.isQuestion
   );
 }
+
 const DEVANAGARI = /[\u0900-\u097F]/;
 // Unambiguous Hinglish/Roman-Hindi markers (avoid words common in plain English like "is", "me", "to", "do")
 const HINGLISH_MARKERS = /\b(mujhe|muje|mujhko|mera|meri|mere|kya|kyu|kyun|kaise|kese|kaisa|kaisi|krna|karna|karo|kardo|karke|krdo|kr|bana|banao|banado|banana|banega|bnao|bna|samjha|samjhao|samjho|samajh|smajh|samjh|batao|bata|btao|dikhao|dikha|wala|waala|wali|ismein|isme|usme|usko|isko|isey|ise|nahi|nhi|nai|tha|thi|abhi|ab|bhi|thoda|zyada|bahut|accha|acha|theek|thik|galat|pehle|dobara|phir|chahiye|hogya|hogaya|raha|rahi|rahe|mein|kaam|liye|dena|kehna|keh|chahta|chahti|hu|hun|baat)\b/i;
