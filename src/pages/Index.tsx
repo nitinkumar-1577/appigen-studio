@@ -670,7 +670,7 @@ if (isRemoteStudioReset && projectId) {
             );
 
             const projectVersions = await loadProjectVersions(project.id, userId);
-  const projectVersions = await loadProjectVersions(project.id, userId);
+
   if (disposed || openedSavedProjectRef.current) return;
             setProjectId(project.id);
             setProjectUpdatedAt(project.updated_at);
