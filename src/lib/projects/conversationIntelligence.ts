@@ -174,7 +174,7 @@ export function normalizeConversationSearchTerm(term: string): string {
     .toLocaleLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/(.)\1{2,}/g, "$1$1")
-    .replace(/[^a-z0-9\u0900-\u097f]/g, "");
+  .replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 }
 const QUESTION_CUES = /^(?:\s*(?:why|how|what|where|which|when|who|can|could|would|should|is|are|do|does|did|will|explain|tell me|show me|describe|help me understand)\b)|\b(kya|kyu|kyun|kaise|kese|kaisa|kaisi|kab|kahan|kaun|batao|bata|btao|samjhao|samjha|samajh|smajh|samjh|explain karo|bata do|kaam kaise|kaise kaam|kese kaam)\b|[?？]\s*$|क्या|क्यों|कैसे|कैसा|कैसी|कब|कहाँ|कौन|बताओ|समझाओ/i;
 const EXPLICIT_BUILD = /\b(build|create|generate|develop|scaffold|implement|code|make me|make a|create a|build a|develop a|start building|app bana|website bana|project bana|app banao|bana do|banado|bnao|bna do|bana ke do|create kar do|implement kar do|add kar do|add kr do|add krdo|feature bana|login bana|system bana|page bana)\b|ऐप बनाओ|बना दो|बनाइए|तैयार करो|इम्प्लीमेंट करो|जोड़ दो|लागू करो/i;
