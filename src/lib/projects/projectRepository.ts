@@ -22,7 +22,6 @@ export interface StoredProject {
   messages: ChatMessage[];
   project_memory: Json;
   thumbnail: string | null;
-  thumbnail: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
