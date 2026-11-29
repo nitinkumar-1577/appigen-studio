@@ -1505,18 +1505,18 @@ const resolvedBuildAllowed = shouldAllowResolvedBuild(
 );
 
 
+
 intent = {
   ...fallbackIntent,
-  intent:
-    resolvedBuildAllowed && allowedIntents.includes(result.intent)
-      ? result.intent
-      : fallbackIntent.intent,
+  intent: allowedIntents.includes(result.intent)
+    ? result.intent
+    : fallbackIntent.intent,
   shouldBuild: resolvedBuildAllowed,
   isQuestion: fallbackIntent.isQuestion || result.isQuestion === true,
   needsClarification:
-    fallbackIntent.needsClarification ||
-    (fallbackIntent.shouldBuild && result.needsClarification === true),
+    fallbackIntent.needsClarification || result.needsClarification === true,
 };
+
 
 if (
   resolvedBuildAllowed &&
