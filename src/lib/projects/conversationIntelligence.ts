@@ -142,27 +142,27 @@ export function responseLanguageInstruction(language: ResponseLanguage): string 
 }
 
 export function normalizeHinglishRecallPrompt(
+export function normalizeHinglishRecallPrompt(
   prompt: string,
-  conversation: Array<{ role: "user" | "assistant"; content: string }> = [],
+  _conversation: Array<{ role: "user" | "assistant"; content: string }> = [],
 ): string {
   const normalized = prompt.normalize("NFKC").toLocaleLowerCase();
 
+  const refersToPriorChat =
+    /\b(phle|phlay|pehle|pahle|pichli|pichle|purani|purane)\b/i.test(normalized) &&
+    /\b(chat|baat|conversation|discussion)\b/i.test(normalized);
+
   const asksWhatWasSaid =
-    /\b(mene|maine)\b.*\b(?:isse\s+)?(?:phle|phlay|pehle|pahle)\b.*\bkha\b.*\b(tha|thi)\b/i.test(normalized);
+    refersToPriorChat &&
+    /\b(mene|maine|humne|tumne)\b/i.test(normalized) &&
+    /\bkha\b.*\b(tha|thi)\b/i.test(normalized);
 
-  if (!asksWhatWasSaid) return prompt;
-
-  const recentContext = conversation
-    .slice(-12)
-    .map(({ content }) => content)
-    .join(" ");
-
-  const foodContext =
+  const explicitFoodContext =
     /\b(khana|khane|khaya|khayi|khaye|food|meal|eat|eating|ate|breakfast|lunch|dinner|roti|dal|sabzi)\b/i.test(
-      `${normalized} ${recentContext}`,
+      normalized,
     );
 
-  if (foodContext) return prompt;
+  if (!asksWhatWasSaid || explicitFoodContext) return prompt;
 
   return prompt.replace(/\bkha\b/i, "kaha");
 }
