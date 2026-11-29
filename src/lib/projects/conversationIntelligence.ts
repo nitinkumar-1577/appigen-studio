@@ -46,7 +46,8 @@ export function shouldAllowResolvedBuild(
     !aiResult.isQuestion &&
     !aiResult.needsClarification &&
     aiResult.confidence >= 0.65 &&
-    !localIntent.isQuestion
+   !localIntent.isQuestion &&
+!localIntent.needsClarification
   );
 }
 
