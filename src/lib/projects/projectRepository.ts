@@ -224,7 +224,7 @@ export const extractProjectFiles = (code: string): Record<string, string> => {
 export const loadProject = async (projectId: string, userId: string): Promise<StoredProject> => {
   const { data, error } = await supabase
     .from("projects")
-.select("id, user_id, title, prompt, code, files, messages, project_memory, thumbnail, created_at, updated_at, deleted_at")    .eq("id", projectId)
+    .select("id, user_id, title, prompt, code, files, messages, project_memory, thumbnail, created_at, updated_at, deleted_at")    .eq("id", projectId)
     .eq("user_id", userId)
     .is("deleted_at", null)
     .single();
