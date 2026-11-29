@@ -1749,8 +1749,8 @@ if (
   if (!studioWorkspaceSnapshotRef.current) {
     saveStudioWorkspaceSnapshot();
   }
-}
-      const studioSnapshot = studioWorkspaceSnapshotRef.current;
+
+  const studioSnapshot = studioWorkspaceSnapshotRef.current;
 
   if (
     studioSnapshot &&
