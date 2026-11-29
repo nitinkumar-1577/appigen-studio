@@ -1024,7 +1024,8 @@ Use confidence >= 0.85 when the request and its context clearly establish the in
 Use confidence from 0.65 to 0.84 when the intent is clear but some minor details are inferred from context.
 Use confidence below 0.65 when the intent is uncertain.
 Do not lower confidence merely because the user uses short messages, Hindi, Hinglish, informal wording, or contextual follow-ups.
-Return shouldBuild, isQuestion, and needsClarification as strict boolean values.Allowed intents: ${allowedIntents.join(", ")}.`,
+Return shouldBuild, isQuestion, and needsClarification as strict boolean values.
+Allowed intents: ${allowedIntents.join(", ")}.`,
             },
             {
               role: "user",
