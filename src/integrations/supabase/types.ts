@@ -61,11 +61,15 @@ export type Database = {
           id: string
           messages: Json
           prompt: string
+          project_memory: Json
           thumbnail: string | null
           title: string
           updated_at: string
           user_id: string
           version_counter: number
+          messages: Json
+          project_memory: Json
+          prompt: string
         }
         Insert: {
           code: string
@@ -80,6 +84,9 @@ export type Database = {
           updated_at?: string
           user_id: string
           version_counter?: number
+          messages?: Json
+          project_memory?: Json
+          prompt: string
         }
         Update: {
           code?: string
@@ -94,6 +101,9 @@ export type Database = {
           updated_at?: string
           user_id?: string
           version_counter?: number
+          messages?: Json
+          project_memory?: Json
+          prompt?: string
         }
         Relationships: []
       }
