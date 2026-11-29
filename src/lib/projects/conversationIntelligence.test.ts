@@ -180,7 +180,37 @@ it("inherits language for short ambiguous replies but respects clear language sw
     detectResponseLanguage("मुझे समझाओ", "What is this?"),
   ).toBe("hi");
 });
+it("uses the latest clear language from recent conversation history", () => {
+  expect(
+    detectResponseLanguage("ho", [
+      "Mujhe app ke features batao",
+      "haan",
+      "theek hai",
+    ]),
+  ).toBe("hinglish");
 
+  expect(
+    detectResponseLanguage("ok", [
+      "Mujhe app samjhao",
+      "मुझे हिंदी में बताओ",
+      "ठीक है",
+    ]),
+  ).toBe("hi");
+
+  expect(
+    detectResponseLanguage("What is this?", [
+      "Mujhe batao",
+      "haan",
+    ]),
+  ).toBe("en");
+
+  expect(
+    detectResponseLanguage("मुझे समझाओ", [
+      "What is this?",
+      "okay",
+    ]),
+  ).toBe("hi");
+});
   it("treats build instructions as build in all supported languages", () => {
     expect(analyzeIntent("Create a simple responsive To-Do app with add, complete, and delete task features.", { hasExistingProject: false }).shouldBuild).toBe(true);
 expect(analyzeIntent("Create an app with user authentication features.", { hasExistingProject: false }).shouldBuild).toBe(true);
