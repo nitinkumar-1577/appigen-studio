@@ -14,6 +14,14 @@ describe("resolved build safety", () => {
     isQuestion: false,
     needsClarification: false,
     confidence: 0.9,
+      it("blocks builds when local intent needs clarification", () => {
+    const local = analyzeIntent("Isko theek karo", {
+      hasExistingProject: true,
+    });
+
+    expect(local.needsClarification).toBe(true);
+    expect(shouldAllowResolvedBuild(local, buildResult)).toBe(false);
+  });
   };
 
   it("allows a confident AI-approved build", () => {
