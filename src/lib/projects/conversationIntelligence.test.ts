@@ -3,6 +3,7 @@ import {
   asksAboutArchivedConversation,
   detectResponseLanguage,
   intentSummary,
+  normalizeConversationSearchTerm,
   responseLanguageInstruction,
   shouldAllowResolvedBuild,
 } from "./conversationIntelligence";
@@ -406,5 +407,20 @@ describe("archived conversation recall detection", () => {
     expect(asksAboutArchivedConversation("Explain how authentication works")).toBe(false);
     expect(asksAboutArchivedConversation("Ab isme login add kar do")).toBe(false);
     expect(asksAboutArchivedConversation("What does this button do?")).toBe(false);
+  });
+});
+describe("conversation search term normalization", () => {
+  it("normalizes repeated letters in typo-heavy words", () => {
+    expect(normalizeConversationSearchTerm("heyyyy")).toBe("heyy");
+    expect(normalizeConversationSearchTerm("baaaat")).toBe("baat");
+  });
+
+  it("normalizes case and punctuation", () => {
+    expect(normalizeConversationSearchTerm("HELLO!!!")).toBe("hello");
+    expect(normalizeConversationSearchTerm("Mujhe,")).toBe("mujhe");
+  });
+
+  it("preserves Hindi Devanagari search terms", () => {
+    expect(normalizeConversationSearchTerm("नमस्ते")).toBe("नमस्ते");
   });
 });
