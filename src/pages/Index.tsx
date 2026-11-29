@@ -1461,7 +1461,9 @@ let understandingFallbackUsed = false;
     }
    const understandingEndedAt = Date.now();
 
-    const editMode = Boolean(lastCode) && !isNewAppPrompt(trimmed);
+    const editMode =
+  (openedSavedProjectRef.current && Boolean(projectId)) ||
+  (Boolean(lastCode) && !isNewAppPrompt(trimmed));
     const clarifyFirst = intent.needsClarification;
     const questionMode = !intent.shouldBuild || clarifyFirst;
     const buildStartedAt = Date.now();
