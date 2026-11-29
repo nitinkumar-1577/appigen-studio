@@ -175,7 +175,27 @@ expect(analyzeIntent("Create an app with user authentication features.", { hasEx
     expect(analyzeIntent("Ab main ek baat kehna chahta hu", { hasExistingProject: false }).shouldBuild).toBe(false);
     expect(analyzeIntent("Ab main ek baat kehna chahta hu", { hasExistingProject: true }).shouldBuild).toBe(false);
   });
+  it("keeps diverse general-purpose topics in conversation mode", () => {
+    const prompts = [
+      "tum mujhe jante ho",
+      "me tumse gussa hu",
+      "me tumse baat nhi krunga",
+      "me kuch nhi chahta",
+      "nhi ho",
+      "photosynthesis kya hai?",
+      "Mere liye leave application likho",
+      "Python me loop samjhao",
+      "Mujhe history ke baare me batao",
+      "Is topic par kuch creative ideas do",
+    ];
 
+    for (const prompt of prompts) {
+      expect(
+        analyzeIntent(prompt, { hasExistingProject: false }).shouldBuild,
+        `Unexpected build for: ${prompt}`,
+      ).toBe(false);
+    }
+  });
   it("keeps discussion-to-build transition context (discussion first)", () => {
     const discuss = analyzeIntent("Mujhe ek expense tracker banana hai. Isme kya-kya ho sakta hai?", { hasExistingProject: false });
     expect(discuss.shouldBuild).toBe(false);
