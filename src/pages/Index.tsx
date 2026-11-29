@@ -3639,10 +3639,8 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                         activeJob = resumedJob;
                       }
 
-                   
-                      saveStudioWorkspaceSnapshot();
-                      openedSavedProjectRef.current = true;
-
+                   partialBuildRef.current = null;
+openedSavedProjectRef.current = true;
                       setProjectId(project.id);
                       setProjectUpdatedAt(project.updated_at);
                       setLastSyncedCode(project.code);
