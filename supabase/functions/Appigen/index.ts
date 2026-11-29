@@ -1038,7 +1038,7 @@ Project context:
 ${projectContext || "(not available)"}
 
 Recent conversation:
-${selectConversationHistory(conversation, 40, 12000, 3000).map((turn) => `$DIL2: $DIL3`).join("\n") || "(none)"}`,
+${selectConversationHistory(conversation, 40, 12000, 3000).map((turn) => `${turn.role}: ${turn.content}`).join("\n") || "(none)"}`,
             },          
           ],
         },
