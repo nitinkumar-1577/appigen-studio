@@ -102,7 +102,56 @@ expect(analyzeIntent("Create an app with user authentication features.", { hasEx
     expect(responseLanguageInstruction("en")).toContain("English");
   });
 });
+describe("context-aware build confirmations", () => {
+  it("builds after the assistant offers to build a discussed app", () => {
+    const result = analyzeIntent("haan kar do", {
+      hasExistingProject: false,
+      conversation: [
+        { role: "user", content: "Mujhe expense tracker banana hai. Isme kya-kya ho sakta hai?" },
+        { role: "assistant", content: "I can build the expense tracker for you. Would you like me to build it?" },
+      ],
+    });
 
+    expect(result.shouldBuild).toBe(true);
+    expect(result.intent).toBe("new_app_creation");
+  });
+
+  it("does not build on a bare acknowledgement", () => {
+    const result = analyzeIntent("haan", {
+      hasExistingProject: false,
+      conversation: [
+        { role: "user", content: "Mujhe expense tracker banana hai." },
+        { role: "assistant", content: "I can build the expense tracker for you." },
+      ],
+    });
+
+    expect(result.shouldBuild).toBe(false);
+  });
+
+  it("does not build without an assistant build offer", () => {
+    const result = analyzeIntent("haan kar do", {
+      hasExistingProject: false,
+      conversation: [
+        { role: "user", content: "Mujhe expense tracker banana hai." },
+        { role: "assistant", content: "Expense trackers can include categories and reports." },
+      ],
+    });
+
+    expect(result.shouldBuild).toBe(false);
+  });
+
+  it("does not build when there is no previous app context", () => {
+    const result = analyzeIntent("haan kar do", {
+      hasExistingProject: false,
+      conversation: [
+        { role: "user", content: "Mujhe ek baat batani hai." },
+        { role: "assistant", content: "I can help explain that." },
+      ],
+    });
+
+    expect(result.shouldBuild).toBe(false);
+  });
+});
 describe("intentSummary", () => {
   it("describes what the user asked for in a short sentence", () => {
     expect(intentSummary("new_app_creation")).toContain("new app");
