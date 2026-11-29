@@ -1514,15 +1514,12 @@ const buildIntents = [
   "bug_fixing",
   "undo_revert",
 ] as const;
-
 const needsBuildClarification =
   result.needsClarification === true &&
+  (fallbackIntent.shouldBuild || fallbackIntent.needsClarification) &&
   (
     buildIntents.includes(result.intent) ||
-    (
-      result.intent === "clarification" &&
-      (fallbackIntent.shouldBuild || fallbackIntent.needsClarification)
-    )
+    result.intent === "clarification"
   );
 
 intent = {
