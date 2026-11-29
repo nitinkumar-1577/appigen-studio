@@ -236,8 +236,7 @@ export interface FollowUpResolution {
   previousFileContext: string | null;
 }
 
-const FOLLOW_UP_REFERENCE = /\b(previous|last|earlier|same|that change|this change|above|pichla|pichle|pichli|pehle wala|pehle wale|us wale|wapis|wapas)\b/i;
-const UNDO_CUE = /\b(undo|revert|rollback|roll back|restore|previous version|pehle jaisa|wapas wapas)\b/i;
+const FOLLOW_UP_REFERENCE = /\b(previous|last|earlier|same|that change|this change|above|pichla|pichle|pichli|pehle wala|pehle wale|us wale|wapis|wapas|isko|usko|isme|is mein|is me|isey|ise|ye|yeh|wo|wahi|this|that|it)\b/i;const UNDO_CUE = /\b(undo|revert|rollback|roll back|restore|previous version|pehle jaisa|wapas wapas)\b/i;
 
 export function resolveFollowUp(prompt: string, context: FollowUpContext): FollowUpResolution {
   const text = prompt.toLowerCase();
