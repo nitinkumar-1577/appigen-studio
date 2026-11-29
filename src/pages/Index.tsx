@@ -1397,8 +1397,11 @@ const unsubscribeSession = subscribeToStudioSession(
       return;
     }
         // If a durable build is already active, append this prompt to that same build.
-if (session?.user?.id && !selectedProjectAtSubmit) {
-      try {
+if (
+  session?.user?.id &&
+  !selectedProjectAtSubmit &&
+  !isDeferredSelectedProjectBuild
+) {      try {
         const activeJob = await loadLatestActiveBuildJob(session.user.id);
 
         if (activeJob) {
