@@ -1461,6 +1461,7 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
       let intent = fallbackIntent;
     let effectivePrompt = trimmed;
 let understandingFallbackUsed = false;
+    let conversationUnderstandingText = "";
     try {
       const { data, error } = await supabase.functions.invoke("Appigen", {
         body: {
@@ -1476,6 +1477,15 @@ let understandingFallbackUsed = false;
       if (error) throw error;
 
       const result = data?.understanding;
+      if (result && typeof result.shouldBuild === "boolean") {
+  conversationUnderstandingText = [
+    `Detected intent: ${String(result.intent ?? "unknown")}`,
+    `Confidence: ${String(result.confidence ?? 0)}`,
+    `Needs clarification: ${String(result.needsClarification === true)}`,
+    `Interpreted meaning: ${String(result.resolvedPrompt ?? "")}`,
+    `Reason: ${String(result.reason ?? "")}`,
+  ].join("\n");
+}
     if (result && typeof result.shouldBuild === "boolean") {
         const allowedIntents = [
           "general_conversation",
@@ -1834,6 +1844,7 @@ setPrompt("");
             changeSummary: recentChangeSummary,
             responseLanguage: intent.responseLanguage,
             intent: intent.intent,
+            conversationUnderstanding: conversationUnderstandingText,
           }),
           signal: controller.signal,
         });
