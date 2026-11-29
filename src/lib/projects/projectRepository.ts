@@ -297,18 +297,39 @@ export const loadAccountConversationArchive = async (
 
 
   return (data ?? []).map((project) => {
-    const messages = Array.isArray(project.messages)
-      ? (project.messages as unknown[]).filter((entry): entry is ChatMessage => {
-          if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return false;
+        const messages = Array.isArray(project.messages)
+      ? (project.messages as unknown[]).flatMap((entry, index): ChatMessage[] => {
+          if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+            return [];
+          }
+
           const message = entry as Record<string, unknown>;
-          return (
-            (message.role === "user" || message.role === "assistant") &&
-            typeof message.content === "string" &&
-            typeof message.timestamp === "number"
-          );
+
+          if (
+            (message.role !== "user" && message.role !== "assistant") ||
+            typeof message.content !== "string"
+          ) {
+            return [];
+          }
+
+          const projectTimestamp = new Date(project.updated_at).getTime();
+          const timestamp =
+            typeof message.timestamp === "number" &&
+            Number.isFinite(message.timestamp)
+              ? message.timestamp
+              : (Number.isFinite(projectTimestamp) ? projectTimestamp : 0) + index;
+
+          return [
+            {
+              ...message,
+              role: message.role,
+              content: message.content,
+              timestamp,
+            } as ChatMessage,
+          ];
         })
       : [];
-
+  
     const savedMessages = messages.length > 0
       ? messages
       : project.prompt
