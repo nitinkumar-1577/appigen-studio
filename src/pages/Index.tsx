@@ -652,41 +652,76 @@ if (isRemoteStudioReset && projectId) {
   }, [authReady, session?.user.id, projectId]);
   
   useEffect(() => {
-    if (!authReady || !session?.user.id) return;
-    if (studioSessionHydratingRef.current) return;
+  if (!authReady || !session?.user.id) return;
+  if (studioSessionHydratingRef.current || openedSavedProjectRef.current) return;
 
-    const userId = session.user.id;
+  const userId = session.user.id;
 
-    const snapshot = JSON.stringify({
-      project_id: projectId,
+  const snapshot = JSON.stringify({
+    project_id: projectId,
+    title: projectTitle,
+    prompt,
+    messages,
+  });
+
+  if (snapshot === lastStudioSessionSerializedRef.current) return;
+
+  const timeoutId = window.setTimeout(() => {
+    if (studioSessionHydratingRef.current || openedSavedProjectRef.current) return;
+
+    void saveStudioSession({
+      userId,
+      projectId,
       title: projectTitle,
       prompt,
       messages,
-    });
+      ...(projectId ? {} : { activeBuildJobId: null }),
+    })
+      .then(() => {
+        lastStudioSessionSerializedRef.current = snapshot;
+      })
+      .catch((error) => {
+        console.warn("Could not auto-save Studio session", error);
+      });
+  }, 600);
 
-    if (snapshot === lastStudioSessionSerializedRef.current) return;
+  return () => window.clearTimeout(timeoutId);
+}, [authReady, session?.user.id, projectId, projectTitle, prompt, messages]);useEffect(() => {
+  if (!authReady || !session?.user.id) return;
+  if (studioSessionHydratingRef.current || openedSavedProjectRef.current) return;
 
-    const timeoutId = window.setTimeout(() => {
-      if (studioSessionHydratingRef.current) return;
+  const userId = session.user.id;
 
-      void saveStudioSession({
-  userId,
-  projectId,
-  title: projectTitle,
-  prompt,
-  messages,
-  ...(projectId ? {} : { activeBuildJobId: null }),
-})
-        .then(() => {
-          lastStudioSessionSerializedRef.current = snapshot;
-        })
-        .catch((error) => {
-          console.warn("Could not auto-save Studio session", error);
-        });
-    }, 600);
+  const snapshot = JSON.stringify({
+    project_id: projectId,
+    title: projectTitle,
+    prompt,
+    messages,
+  });
 
-    return () => window.clearTimeout(timeoutId);
-  }, [authReady, session?.user.id, projectId, projectTitle, prompt, messages]);
+  if (snapshot === lastStudioSessionSerializedRef.current) return;
+
+  const timeoutId = window.setTimeout(() => {
+    if (studioSessionHydratingRef.current || openedSavedProjectRef.current) return;
+
+    void saveStudioSession({
+      userId,
+      projectId,
+      title: projectTitle,
+      prompt,
+      messages,
+      ...(projectId ? {} : { activeBuildJobId: null }),
+    })
+      .then(() => {
+        lastStudioSessionSerializedRef.current = snapshot;
+      })
+      .catch((error) => {
+        console.warn("Could not auto-save Studio session", error);
+      });
+  }, 600);
+
+  return () => window.clearTimeout(timeoutId);
+}, [authReady, session?.user.id, projectId, projectTitle, prompt, messages]);
 
   useEffect(() => {
     if (!authReady || !session?.user.id) return;
