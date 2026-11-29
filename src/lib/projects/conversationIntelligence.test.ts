@@ -6,7 +6,35 @@ import {
   responseLanguageInstruction,
   shouldAllowResolvedBuild,
 } from "./conversationIntelligence";
+describe("resolved build safety", () => {
+  it("allows an explicit build when both local and AI intent agree", () => {
+    const local = analyzeIntent("Build a todo app", {
+      hasExistingProject: false,
+    });
+    expect(shouldAllowResolvedBuild(local, true)).toBe(true);
+  });
 
+  it("blocks AI build decisions for normal questions", () => {
+    const local = analyzeIntent("How does authentication work?", {
+      hasExistingProject: true,
+    });
+    expect(shouldAllowResolvedBuild(local, true)).toBe(false);
+  });
+
+  it("blocks build when AI does not approve it", () => {
+    const local = analyzeIntent("Build a todo app", {
+      hasExistingProject: false,
+    });
+    expect(shouldAllowResolvedBuild(local, false)).toBe(false);
+  });
+
+  it("blocks build when local intent needs clarification", () => {
+    const local = analyzeIntent("Isko theek karo", {
+      hasExistingProject: true,
+    });
+    expect(shouldAllowResolvedBuild(local, true)).toBe(false);
+  });
+});
 describe("conversation intelligence", () => {
   it("detects Hindi Devanagari and answers without build", () => {
     expect(detectResponseLanguage("मुझे लॉगिन सिस्टम समझाओ")).toBe("hi");
