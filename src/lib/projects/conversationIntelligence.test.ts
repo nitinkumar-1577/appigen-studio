@@ -4,6 +4,7 @@ import {
   detectResponseLanguage,
   intentSummary,
   responseLanguageInstruction,
+  shouldAllowResolvedBuild,
 } from "./conversationIntelligence";
 
 describe("conversation intelligence", () => {
