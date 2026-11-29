@@ -1890,7 +1890,8 @@ if (
       );
 
       setPrompt(trimmed);
-      pendingBuildPromptRef.current = trimmed;
+       pendingBuildPromptRef.current = trimmed;
+      deferredSelectedProjectBuildRef.current = true;
       setResumePendingProjectBuild(true);
       return;
     } catch (error) {
