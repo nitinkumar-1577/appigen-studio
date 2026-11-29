@@ -256,8 +256,9 @@ const [activityExplanation, setActivityExplanation] = useState<string | undefine
 const buildFilesRef = useRef<BuildFileProgress[]>([]);
 const buildTimelineRef = useRef<string[]>([]);
 const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const showPreview = Boolean(lastCode) || isGeneratingApp;
-const hasAppWorkspace = isGeneratingApp || Boolean(lastCode);
+const hasGeneratedAppCode = Boolean(lastCode?.trim());
+const showPreview = hasGeneratedAppCode || isGeneratingApp;
+const hasAppWorkspace = hasGeneratedAppCode || isGeneratingApp;
 
 const hasStartedProject =
   Boolean(projectId) ||
@@ -4091,7 +4092,9 @@ openedSavedProjectRef.current = true;
                       setMobileSidebarOpen(false);
                       setView("studio");
                       setSidebarActiveView("apps");
-                      setMobileStudioTab(activeJob ? "chat" : "preview");
+                    setMobileStudioTab(
+  activeJob || !project.code?.trim() ? "chat" : "preview",
+);
 
                       toast({
                         title: activeJob ? "Build restored" : "Project loaded",
