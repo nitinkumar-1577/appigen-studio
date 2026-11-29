@@ -1498,16 +1498,58 @@ let understandingFallbackUsed = false;
     setMessages(nextMessages);
     setPrompt("");
     promptDirtyRef.current = false;
-    if (clarifyFirst) {
-      setMessages([...nextMessages, { role: "assistant", content: CLARIFY_NEW_APP, timestamp: Date.now() }]);
-      setPrompt("");
-     
-      setActivityStartedAt(undefined);
-      setActivityExplanation(undefined);
-      setBuildTimeline([]);
-      toast({ title: "Add a little detail", description: "Name the app or page you want and I will start building." });
-      return;
+  
+if (clarifyFirst) {
+  const clarificationMessages = [
+    ...nextMessages,
+    {
+      role: "assistant" as const,
+      content: CLARIFY_NEW_APP,
+      timestamp: Date.now(),
+    },
+  ];
+
+  setMessages(clarificationMessages);
+  setPrompt("");
+
+  if (openedSavedProjectRef.current && session?.user.id && projectId) {
+    try {
+      const savedId = await persistProject({
+        projectId,
+        userId: session.user.id,
+        title: projectTitle,
+        prompt: prompt || trimmed,
+        code: lastCode ?? "",
+        messages: clarificationMessages,
+        expectedUpdatedAt: projectUpdatedAt ?? undefined,
+      });
+
+      const savedProject = await loadProject(savedId, session.user.id);
+      setProjectUpdatedAt(savedProject.updated_at);
+      setLastSyncedCode(savedProject.code);
+      lastSyncedPromptRef.current = savedProject.prompt;
+      lastSyncedTitleRef.current = savedProject.title;
+      lastSyncedMessagesRef.current = JSON.stringify(savedProject.messages);
+    } catch (saveError) {
+      console.error("Could not save project clarification:", saveError);
+      toast({
+        title: "Chat save failed",
+        description: "Your clarification is visible, but could not be saved to this project yet.",
+        variant: "destructive",
+      });
     }
+  }
+
+  setActivityStartedAt(undefined);
+  setActivityExplanation(undefined);
+  setBuildTimeline([]);
+  toast({
+    title: "Add a little detail",
+    description: "Name the app or page you want and I will start building.",
+  });
+  return;
+}
+
     promptDirtyRef.current = false;
     if (!editMode) {
       versionsAfterBuild = [];
