@@ -141,6 +141,32 @@ export function responseLanguageInstruction(language: ResponseLanguage): string 
   return "Respond in English, matching the user's language.";
 }
 
+export function normalizeHinglishRecallPrompt(
+  prompt: string,
+  conversation: Array<{ role: "user" | "assistant"; content: string }> = [],
+): string {
+  const normalized = prompt.normalize("NFKC").toLocaleLowerCase();
+
+  const asksWhatWasSaid =
+    /\b(mene|maine)\b.*\b(?:isse\s+)?(?:phle|phlay|pehle|pahle)\b.*\bkha\b.*\b(tha|thi)\b/i.test(normalized);
+
+  if (!asksWhatWasSaid) return prompt;
+
+  const recentContext = conversation
+    .slice(-12)
+    .map(({ content }) => content)
+    .join(" ");
+
+  const foodContext =
+    /\b(khana|khane|khaya|khayi|khaye|food|meal|eat|eating|ate|breakfast|lunch|dinner|roti|dal|sabzi)\b/i.test(
+      `${normalized} ${recentContext}`,
+    );
+
+  if (foodContext) return prompt;
+
+  return prompt.replace(/\bkha\b/i, "kaha");
+}
+
 export function asksAboutArchivedConversation(prompt: string): boolean {
   const normalized = prompt
     .normalize("NFKC")
