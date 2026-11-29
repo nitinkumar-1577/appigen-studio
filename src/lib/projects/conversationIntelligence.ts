@@ -153,12 +153,11 @@ export function analyzeIntent(
 
 const contextText = `${recentConversation}\nuser: ${prompt}`.toLowerCase();
   const lower = text.toLowerCase();
-   const previousUserText = [...(options.conversation ?? [])]
-    .reverse()
-    .find((message) => message.role === "user" && message.content.trim())
-    ?.content;
+  const previousUserTexts = (options.conversation ?? [])
+  .filter((message) => message.role === "user" && message.content.trim())
+  .map((message) => message.content);
 
-  const responseLanguage = detectResponseLanguage(text, previousUserText);
+const responseLanguage = detectResponseLanguage(text, previousUserTexts);
   const reasons: string[] = [`lang:${responseLanguage}`];
   if (!text) return { intent: "general_conversation", responseLanguage, shouldBuild: false, isQuestion: false, needsClarification: false, confidence: 1, reasons: ["empty"] };
 
