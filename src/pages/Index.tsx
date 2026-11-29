@@ -603,6 +603,9 @@ if (isRemoteStudioReset && projectId) {
 
         try {
        if (remote.project_id) {
+  const project = await loadProject(remote.project_id, userId);
+  if (disposed || openedSavedProjectRef.current) return;
+
   const projectVersions = await loadProjectVersions(project.id, userId);
   if (disposed || openedSavedProjectRef.current) return;
             setProjectId(project.id);
