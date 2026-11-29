@@ -199,6 +199,7 @@ const Index = () => {
   const [versions, setVersions] = useState<LocalProjectVersion[]>(initialState.versions);
   const openedSavedProjectRef = useRef(false);
 
+
 const studioWorkspaceSnapshotRef = useRef<{
   prompt: string;
   doc: string;
@@ -216,106 +217,83 @@ const studioWorkspaceSnapshotRef = useRef<{
   messages: ChatMessage[];
   versions: LocalProjectVersion[];
   qualityState: QualityState;
+  progressStage: string;
+  buildFiles: BuildFileProgress[];
+  buildTimeline: string[];
+  isBuilding: boolean;
+  isGeneratingApp: boolean;
+  isChatThinking: boolean;
+  activityStartedAt: number | undefined;
+  activityExplanation: string | undefined;
+  partialBuild: { prompt: string; code: string; completedPaths: string[] } | null;
+  durableQueueAccepted: boolean;
 } | null>(null);
-  const [progressStage, setProgressStage] = useState("Planning");
-  const [buildFiles, setBuildFiles] = useState<BuildFileProgress[]>([]);
-  const [buildTimeline, setBuildTimeline] = useState<string[]>([]);
-  const partialBuildRef = useRef<{ prompt: string; code: string; completedPaths: string[] } | null>(null);
-  const guestDraftHydratedRef = useRef(false);
-  const [versionMenuOpen, setVersionMenuOpen] = useState(false);
-  const [previewRuntime, setPreviewRuntime] = useState<{ status: "idle" | "pending" | "mounted" | "error"; message?: string; errorKind?: string }>({ status: "idle" });
-  const abortRef = useRef<AbortController | null>(null);
-  const activeRequestModeRef = useRef<"chat" | "build" | null>(null);
-  const durableQueueAcceptedRef = useRef(false);
-  const promptInputRef = useRef<HTMLTextAreaElement>(null);
-  const previousUserRef = useRef(false);
-  const [sidebarPinned, setSidebarPinned] = useState(true);
-  const [sidebarHidden, setSidebarHidden] = useState(false);
-  const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
-  const [splitRatio, setSplitRatio] = useState(readSplitRatio);
-  const splitGroupRef = useRef<ImperativePanelGroupHandle>(null);
-  const lastSplitRatioRef = useRef(splitRatio);
-  const dragStartLayoutRef = useRef<number[]>([]);
-  const [activityStartedAt, setActivityStartedAt] = useState<number | undefined>(undefined);
-  const [activityExplanation, setActivityExplanation] = useState<string | undefined>(undefined);
-  const buildFilesRef = useRef<BuildFileProgress[]>([]);
-  const buildTimelineRef = useRef<string[]>([]);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [mobileStudioTab, setMobileStudioTab] = useState<"chat" | "preview">(initialState.mobileTab);
-    // Keep only one Studio layout mounted at a time.
-  const [isDesktopLayout, setIsDesktopLayout] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches
-  );
 
-  useEffect(() => {
-    const mediaQuery = window.matchMedia("(min-width: 1024px)");
+const [progressStage, setProgressStage] = useState("Planning");
+const [buildFiles, setBuildFiles] = useState<BuildFileProgress[]>([]);
+const [buildTimeline, setBuildTimeline] = useState<string[]>([]);
+const partialBuildRef = useRef<{ prompt: string; code: string; completedPaths: string[] } | null>(null);
 
-    const updateLayout = () => {
-      setIsDesktopLayout(mediaQuery.matches);
-    };
+const guestDraftHydratedRef = useRef(false);
+const [versionMenuOpen, setVersionMenuOpen] = useState(false);
+const [previewRuntime, setPreviewRuntime] = useState<{ status: "idle" | "pending" | "mounted" | "error"; message?: string; errorKind?: string }>({ status: "idle" });
+const abortRef = useRef<AbortController | null>(null);
+const activeRequestModeRef = useRef<"chat" | "build" | null>(null);
+const durableQueueAcceptedRef = useRef(false);
+const promptInputRef = useRef<HTMLTextAreaElement>(null);
+const previousUserRef = useRef(false);
+const [sidebarPinned, setSidebarPinned] = useState(true);
+const [sidebarHidden, setSidebarHidden] = useState(false);
+const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
+const [splitRatio, setSplitRatio] = useState(readSplitRatio);
+const splitGroupRef = useRef<ImperativePanelGroupHandle>(null);
+const lastSplitRatioRef = useRef(splitRatio);
+const dragStartLayoutRef = useRef<number[]>([]);
+const [activityStartedAt, setActivityStartedAt] = useState<number | undefined>(undefined);
+const [activityExplanation, setActivityExplanation] = useState<string | undefined>(undefined);
+const buildFilesRef = useRef<BuildFileProgress[]>([]);
+const buildTimelineRef = useRef<string[]>([]);
+const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+const [mobileStudioTab, setMobileStudioTab] = useState<"chat" | "preview">(initialState.mobileTab);
 
-    updateLayout();
-    mediaQuery.addEventListener("change", updateLayout);
-
-    return () => {
-      mediaQuery.removeEventListener("change", updateLayout);
-    };
-  }, []);
-  const [qualityState, setQualityState] = useState<QualityState>(emptyQualityState());
-  const [qualityRunning, setQualityRunning] = useState(false);
-  const [manualFixing, setManualFixing] = useState(false);
-  const runtimeIssuesRef = useRef<RuntimeIssue[]>([]);
-  const repairAttemptsRefState = useRef<RepairAttempt[]>([]);
-  const pendingBuildRef = useRef<{ title: string; provider: string; editMode: boolean; validationSummary: string; changeSummary?: string; memoryNote?: string } | null>(null);
-  const showPreview = Boolean(lastCode) || isGeneratingApp;
-  const promptActivityTimer = useRef<number | undefined>(undefined);
-
-  const hasAppWorkspace = isGeneratingApp || Boolean(lastCode);
-  const hasStartedProject =
-  Boolean(projectId) ||
-  Boolean(lastCode) ||
-  isGeneratingApp ||
-  messages.length > 0;
-  useEffect(() => {
-  if (view === "studio" && !hasAppWorkspace) {
-    setSidebarHidden(false);
-    setSidebarPinned(true);
-    setSidebarOverlayOpen(false);
-  }
-}, [view, hasAppWorkspace]);
-  const wasGeneratingRef = useRef(false);
-  useEffect(() => {
-    // Only an actual build/edit steps the sidebar aside. Questions, explanations,
-    // planning and normal conversation keep it visible.
-    if (shouldAutoHideSidebar(isGeneratingApp, wasGeneratingRef.current)) {
-      setSidebarPinned(false);
-      setSidebarHidden(true);
-      setSidebarOverlayOpen(false);
-    }
-    wasGeneratingRef.current = isGeneratingApp;
-  }, [isGeneratingApp]);
 const saveStudioWorkspaceSnapshot = () => {
   if (openedSavedProjectRef.current) return;
 
- studioWorkspaceSnapshotRef.current = {
-  prompt,
-  doc,
-  projectTitle,
-  titleManuallyEdited,
-  lastCode,
-  workingCode,
-  changeBaseCode,
-  projectId,
-  projectUpdatedAt,
-  lastSyncedCode,
-  lastSyncedPrompt: lastSyncedPromptRef.current,
-  lastSyncedTitle: lastSyncedTitleRef.current,
-  lastSyncedMessages: lastSyncedMessagesRef.current,
-  messages,
-  versions,
-  qualityState,
+  studioWorkspaceSnapshotRef.current = {
+    prompt,
+    doc,
+    projectTitle,
+    titleManuallyEdited,
+    lastCode,
+    workingCode,
+    changeBaseCode,
+    projectId,
+    projectUpdatedAt,
+    lastSyncedCode,
+    lastSyncedPrompt: lastSyncedPromptRef.current,
+    lastSyncedTitle: lastSyncedTitleRef.current,
+    lastSyncedMessages: lastSyncedMessagesRef.current,
+    messages: [...messages],
+    versions: [...versions],
+    qualityState,
+    progressStage,
+    buildFiles: [...buildFiles],
+    buildTimeline: [...buildTimeline],
+    isBuilding,
+    isGeneratingApp,
+    isChatThinking,
+    activityStartedAt,
+    activityExplanation,
+    partialBuild: partialBuildRef.current
+      ? {
+          ...partialBuildRef.current,
+          completedPaths: [...partialBuildRef.current.completedPaths],
+        }
+      : null,
+    durableQueueAccepted: durableQueueAcceptedRef.current,
+  };
 };
-};
+
 const restoreStudioWorkspaceSnapshot = () => {
   const snapshot = studioWorkspaceSnapshotRef.current;
   if (!snapshot) return;
@@ -330,17 +308,41 @@ const restoreStudioWorkspaceSnapshot = () => {
   setProjectId(snapshot.projectId);
   setProjectUpdatedAt(snapshot.projectUpdatedAt);
   setLastSyncedCode(snapshot.lastSyncedCode);
+
   lastSyncedPromptRef.current = snapshot.lastSyncedPrompt;
   lastSyncedTitleRef.current = snapshot.lastSyncedTitle;
   lastSyncedMessagesRef.current = snapshot.lastSyncedMessages;
   promptDirtyRef.current = false;
-  setMessages(snapshot.messages);
-  setVersions(snapshot.versions);
+
+  setMessages([...snapshot.messages]);
+  setVersions([...snapshot.versions]);
   setQualityState(snapshot.qualityState);
+
+  setProgressStage(snapshot.progressStage);
+  setBuildFiles([...snapshot.buildFiles]);
+  buildFilesRef.current = [...snapshot.buildFiles];
+  setBuildTimeline([...snapshot.buildTimeline]);
+  buildTimelineRef.current = [...snapshot.buildTimeline];
+
+  setIsBuilding(snapshot.isBuilding);
+  setIsGeneratingApp(snapshot.isGeneratingApp);
+  setIsChatThinking(snapshot.isChatThinking);
+  setActivityStartedAt(snapshot.activityStartedAt);
+  setActivityExplanation(snapshot.activityExplanation);
+
+  partialBuildRef.current = snapshot.partialBuild
+    ? {
+        ...snapshot.partialBuild,
+        completedPaths: [...snapshot.partialBuild.completedPaths],
+      }
+    : null;
+
+  durableQueueAcceptedRef.current = snapshot.durableQueueAccepted;
 
   openedSavedProjectRef.current = false;
   studioWorkspaceSnapshotRef.current = null;
 };
+
 const navigateView = (next: ViewKey) => {
   // Restore the previous Studio workspace only when no saved project is open.
 if (
