@@ -1913,7 +1913,12 @@ if (
 
 
     // Prevent duplicate account-level builds.
-if (!selectedProjectAtSubmit && !questionMode && session?.user?.id) {      const activeJob = await loadLatestActiveBuildJob(session.user.id);
+if (
+  !selectedProjectAtSubmit &&
+  !isDeferredSelectedProjectBuild &&
+  !questionMode &&
+  session?.user?.id
+) {    const activeJob = await loadLatestActiveBuildJob(session.user.id);
       if (activeJob) {
         setIsBuilding(false);
         setIsGeneratingApp(false);
