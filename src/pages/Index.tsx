@@ -1476,7 +1476,9 @@ let understandingFallbackUsed = false;
       if (error) throw error;
 
       const result = data?.understanding;
-      if (result && typeof result.shouldBuild === "boolean") {
+     if (isSimpleGreeting) {
+  intent = fallbackIntent;
+} else if (result && typeof result.shouldBuild === "boolean") {
         const allowedIntents = [
           "general_conversation",
           "question",
