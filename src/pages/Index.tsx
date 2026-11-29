@@ -1449,6 +1449,15 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
       "phle", "yaad", "batao", "bolo", "bola",
       "chat", "baat", "baatein", "conversation",
       "previous", "earlier", "last", "remember", "recall",
+       "you", "your", "our", "we", "i", "me", "my",
+      "kya", "kyu", "kaise", "kab", "kahan", "kaun",
+      "mene", "maine", "humne", "tumne",
+      "tha", "thi", "hai", "hain", "ho",
+      "bhi", "aur", "ko", "ka", "ki", "ke",
+      "pichli", "pichle", "purani", "purane", "pehle",
+      "phle", "yaad", "batao", "bolo", "bola",
+      "chat", "baat", "baatein", "conversation",
+      "previous", "earlier", "last", "remember", "recall",
     ]);
 
     const queryTerms = [
@@ -1473,13 +1482,19 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
           .toLocaleLowerCase()
           .normalize("NFKC");
 
-        const score = queryTerms.reduce((total, term) => {
-          const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const matches =
-            searchableText.match(new RegExp(`\\b${escapedTerm}\\b`, "gi")) ?? [];
+            const searchableTerms =
+          searchableText.match(/[\p{L}\p{N}]{3,}/gu) ?? [];
 
-          return total + Math.min(matches.length, 5);
-        }, 0);
+        const termCounts = new Map<string, number>();
+
+        for (const term of searchableTerms) {
+          termCounts.set(term, (termCounts.get(term) ?? 0) + 1);
+        }
+
+        const score = queryTerms.reduce(
+          (total, term) => total + Math.min(termCounts.get(term) ?? 0, 5),
+          0,
+        );0);
 
         return { chat, score };
       })
