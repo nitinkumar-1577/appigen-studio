@@ -1495,7 +1495,7 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
           new Date(b.chat.updatedAt).getTime() -
             new Date(a.chat.updatedAt).getTime(),
       );
-        return { chat, score };
+             return { chat, score };
       })
       .sort(
         (a, b) =>
