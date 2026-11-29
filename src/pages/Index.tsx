@@ -1450,13 +1450,10 @@ const understandingStartedAt = Date.now();
         console.warn("Could not load previous conversation archive:", error);
       }
     }
-    const fallbackIntent = analyzeIntent(trimmed, {
-      hasExistingProject: Boolean(lastCode),
-    conversation: conversationContext,
-      const isSimpleGreeting =
-  /^(?:hi|hello|hey|heya|namaste|नमस्ते)(?:[\s,!?.]*(?:bolo|bol|please|simple|there))*[.!?]*$/i.test(trimmed);
-    });
-
+  const fallbackIntent = analyzeIntent(trimmed, {
+  hasExistingProject: Boolean(lastCode),
+  conversation: conversationContext,
+});
     const generationSettings = readGenerationSettings();
       let intent = fallbackIntent;
     let effectivePrompt = trimmed;
@@ -1476,9 +1473,7 @@ let understandingFallbackUsed = false;
       if (error) throw error;
 
       const result = data?.understanding;
-     if (isSimpleGreeting) {
-  intent = fallbackIntent;
-} else if (result && typeof result.shouldBuild === "boolean") {
+    if (result && typeof result.shouldBuild === "boolean") {
         const allowedIntents = [
           "general_conversation",
           "question",
