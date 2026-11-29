@@ -1502,7 +1502,7 @@ const resolvedBuildAllowed = shouldAllowResolvedBuild(
     confidence:
       typeof result.confidence === "number" ? result.confidence : 0,
   },
-  const resolvedBuildAllowed = shouldAllowResolvedBuild(
+ const resolvedBuildAllowed = shouldAllowResolvedBuild(
   fallbackIntent,
   {
     intent: result.intent,
@@ -1514,8 +1514,6 @@ const resolvedBuildAllowed = shouldAllowResolvedBuild(
   },
   effectivePrompt,
 );
-);
-
 
 
 const buildIntents = [
