@@ -1426,32 +1426,95 @@ const understandingStartedAt = Date.now();
       content,
     }));
 
-  
+
 const shouldLoadArchivedConversation = asksAboutArchivedConversation(trimmed);
-     
+
 if (session?.user?.id && shouldLoadArchivedConversation) {
-      try {
-  const archivedChats = await loadAccountConversationArchive(session.user.id, 100);
+  try {
+    const archivedChats = await loadAccountConversationArchive(
+      session.user.id,
+      100,
+    );
 
-        const archivedTurns = archivedChats
-          .filter((chat) => chat.projectId !== projectId)
-          .flatMap((chat) =>
-            chat.messages.map(({ role, content, timestamp }) => ({
-              role,
-              content: `[Previous chat: ${chat.title}] ${content}`,
-              timestamp,
-            }))
-          )
-          .sort((a, b) => a.timestamp - b.timestamp);
+    const ignoredTerms = new Set([
+      "the", "and", "for", "that", "this", "with", "from",
+      "what", "when", "where", "which", "who", "how",
+      "did", "does", "was", "were", "have", "had",
+      "you", "your", "our", "we", "i", "me", "my",
+      "kya", "kyu", "kaise", "kab", "kahan", "kaun",
+      "me", "mene", "maine", "humne", "tumne",
+      "tha", "thi", "the", "hai", "hain", "ho",
+      "kya", "bhi", "aur", "ko", "ka", "ki", "ke",
+      "pichli", "pichle", "purani", "purane", "pehle",
+      "phle", "yaad", "batao", "bolo", "bola",
+      "chat", "baat", "baatein", "conversation",
+      "previous", "earlier", "last", "remember", "recall",
+    ]);
 
-           conversationContext = [
-        ...archivedTurns.slice(-32).map(({ role, content }) => ({ role, content })),
-          ...conversationContext.slice(-24),
-        ];
-      } catch (error) {
-        console.warn("Could not load previous conversation archive:", error);
-      }
-    }
+    const queryTerms = [
+      ...new Set(
+        trimmed
+          .toLocaleLowerCase()
+          .normalize("NFKC")
+          .match(/[\p{L}\p{N}]{3,}/gu)
+          ?.filter((term) => !ignoredTerms.has(term)) ?? [],
+      ),
+    ];
+
+    const rankedChats = archivedChats
+      .filter((chat) => chat.projectId !== projectId)
+      .map((chat) => {
+        const searchableText = [
+          chat.title,
+          chat.prompt,
+          ...chat.messages.map((message) => message.content),
+        ]
+          .join(" ")
+          .toLocaleLowerCase()
+          .normalize("NFKC");
+
+        const score = queryTerms.reduce((total, term) => {
+          const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const matches =
+            searchableText.match(new RegExp(`\\b${escapedTerm}\\b`, "gi")) ?? [];
+
+          return total + Math.min(matches.length, 5);
+        }, 0);
+
+        return { chat, score };
+      })
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          new Date(b.chat.updatedAt).getTime() -
+            new Date(a.chat.updatedAt).getTime(),
+      );
+
+    const selectedChats = rankedChats
+      .filter((item) => queryTerms.length === 0 || item.score > 0)
+      .slice(0, 4);
+
+    const archiveTurns = selectedChats.flatMap(({ chat }) =>
+      chat.messages.slice(-8).map(({ role, content, timestamp }) => ({
+        role,
+        content: `[Previous chat: ${chat.title}] ${content}`,
+        timestamp,
+      })),
+    );
+
+    const archivedTurns = archiveTurns.sort(
+      (a, b) => a.timestamp - b.timestamp,
+    );
+
+    conversationContext = [
+      ...archivedTurns.map(({ role, content }) => ({ role, content })),
+      ...conversationContext.slice(-24),
+    ];
+  } catch (error) {
+    console.warn("Could not load previous conversation archive:", error);
+  }
+}
+
 
   const fallbackIntent = analyzeIntent(trimmed, {
   hasExistingProject: Boolean(lastCode),
