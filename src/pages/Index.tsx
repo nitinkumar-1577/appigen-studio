@@ -1450,7 +1450,10 @@ if (session?.user?.id && shouldLoadArchivedConversation) {
       "wala", "wali", "wale", "waala", "waali", "waale",
       "mein", "mai", "mera", "meri", "mere",
       "tum", "tumhe", "tumko", "hum", "aap", "apne", "apni",
-      "phle", "yaad", "batao", "bolo", "bola",
+           "phle", "yaad", "batao", "bolo", "bola",
+      "kha", "khaa", "btaaya", "bataya", "bta", "puchha",
+      "puch", "pucha", "poocha", "asked", "told", "said",
+      "discuss", "discussed", "talked",
       "chat", "baat", "baatein", "conversation",
       "previous", "earlier", "last", "remember", "recall",
     ]);
