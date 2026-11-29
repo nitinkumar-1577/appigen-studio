@@ -1504,16 +1504,15 @@ const searchableTerms = (
             new Date(a.chat.updatedAt).getTime(),
       );
           
-
-    const selectedChats = rankedChats
-      .filter((item) => queryTerms.length === 0 || item.score > 0)
-      .slice(0, 4);
+const selectedChats = rankedChats
+  .filter((item) => queryTerms.length === 0 || item.score > 0)
+  .slice(0, queryTerms.length === 0 ? 1 : 4);
 
   const archiveTurns = selectedChats.flatMap(({ chat }) => {
   const messages = chat.messages;
 
   if (queryTerms.length === 0) {
-    return messages.slice(-8).map(({ role, content, timestamp }) => ({
+    return messages.slice(-12).map(({ role, content, timestamp }) => ({
       role,
       content: `[Previous chat: ${chat.title}] ${content}`,
       timestamp,
