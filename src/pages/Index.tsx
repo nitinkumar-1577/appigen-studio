@@ -3642,9 +3642,73 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
 
                         activeJob = resumedJob;
                       }
-partialBuildRef.current = null;
+
 saveStudioWorkspaceSnapshot();
+
+const studioSnapshot = studioWorkspaceSnapshotRef.current;
+
+if (studioSnapshot && !studioSnapshot.projectId) {
+  const lastUserMessage = [...studioSnapshot.messages]
+    .reverse()
+    .find((message) => message.role === "user" && message.content.trim());
+
+  const studioPrompt =
+    studioSnapshot.prompt.trim() || lastUserMessage?.content.trim() || "";
+
+  const studioCode =
+    studioSnapshot.lastCode ?? studioSnapshot.workingCode ?? "";
+
+  const hasStudioWork =
+    Boolean(studioPrompt) ||
+    Boolean(studioCode.trim()) ||
+    studioSnapshot.messages.some((message) => message.content.trim()) ||
+    studioSnapshot.isBuilding ||
+    studioSnapshot.isGeneratingApp ||
+    Boolean(studioSnapshot.partialBuild);
+
+  if (hasStudioWork) {
+    const studioTitle =
+      studioSnapshot.projectTitle.trim() &&
+      studioSnapshot.projectTitle !== "Untitled Project"
+        ? studioSnapshot.projectTitle
+        : studioPrompt.length >= 8
+          ? suggestProjectTitle(studioPrompt)
+          : "Studio conversation";
+
+    try {
+      const savedStudioId = await persistProject({
+        projectId: null,
+        userId,
+        title: studioTitle,
+        prompt: studioPrompt,
+        code: studioCode,
+        messages: studioSnapshot.messages,
+      });
+
+      const savedStudioProject = await loadProject(savedStudioId, userId);
+
+      studioSnapshot.projectId = savedStudioId;
+      studioSnapshot.projectUpdatedAt = savedStudioProject.updated_at;
+      studioSnapshot.lastSyncedCode = savedStudioProject.code;
+      studioSnapshot.lastSyncedPrompt = savedStudioProject.prompt;
+      studioSnapshot.lastSyncedTitle = savedStudioProject.title;
+      studioSnapshot.lastSyncedMessages = JSON.stringify(
+        savedStudioProject.messages,
+      );
+    } catch (saveError) {
+      console.warn("Previous Studio workspace could not be saved", saveError);
+      toast({
+        title: "Studio work wasn't saved yet",
+        description: "Your previous Studio workspace is still preserved for restoration.",
+        variant: "destructive",
+      });
+    }
+  }
+}
+
+partialBuildRef.current = null;
 openedSavedProjectRef.current = true;
+
                       setProjectId(project.id);
                       setProjectUpdatedAt(project.updated_at);
                       setLastSyncedCode(project.code);
