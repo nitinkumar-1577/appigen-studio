@@ -4,6 +4,7 @@ import {
   detectResponseLanguage,
   intentSummary,
   normalizeConversationSearchTerm,
+  normalizeHinglishRecallPrompt,
   responseLanguageInstruction,
   shouldAllowResolvedBuild,
 } from "./conversationIntelligence";
@@ -433,5 +434,24 @@ describe("conversation search term normalization", () => {
 
   it("preserves Hindi Devanagari search terms", () => {
     expect(normalizeConversationSearchTerm("नमस्ते")).toBe("नमस्ते");
+  });
+});
+describe("Hinglish recall prompt normalization", () => {
+  it("corrects typo-heavy Hinglish recall wording", () => {
+    expect(
+      normalizeHinglishRecallPrompt("phle wali chat me mene kya kha tha"),
+    ).toBe("phle wali chat me mene kya kaha tha");
+  });
+
+  it("preserves genuine food-related wording", () => {
+    expect(
+      normalizeHinglishRecallPrompt("phle wali chat me mene kya khaya tha"),
+    ).toBe("phle wali chat me mene kya khaya tha");
+  });
+
+  it("does not rewrite unrelated wording", () => {
+    expect(normalizeHinglishRecallPrompt("mene kya kha tha")).toBe(
+      "mene kya kha tha",
+    );
   });
 });
