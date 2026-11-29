@@ -54,23 +54,37 @@ const DEVANAGARI = /[\u0900-\u097F]/;
 // Unambiguous Hinglish/Roman-Hindi markers (avoid words common in plain English like "is", "me", "to", "do")
 const HINGLISH_MARKERS = /\b(mujhe|muje|mujhko|mera|meri|mere|kya|kyu|kyun|kaise|kese|kaisa|kaisi|krna|karna|karo|kardo|karke|krdo|kr|bana|banao|banado|banana|banega|bnao|bna|samjha|samjhao|samjho|samajh|smajh|samjh|batao|bata|btao|dikhao|dikha|wala|waala|wali|ismein|isme|usme|usko|isko|isey|ise|nahi|nhi|nai|tha|thi|abhi|ab|bhi|thoda|zyada|bahut|accha|acha|theek|thik|galat|pehle|dobara|phir|chahiye|hogya|hogaya|raha|rahi|rahe|mein|kaam|liye|dena|kehna|keh|chahta|chahti|hu|hun|baat)\b/i;
 
-export function detectResponseLanguage(text: string): ResponseLanguage {
+export function detectResponseLanguage(
+  text: string,
+  previousUserText?: string,
+): ResponseLanguage {
   const sample = text.trim();
   if (!sample) return "en";
-  if (DEVANAGARI.test(sample)) return "hi";
+
+  if (/[\u0900-\u097F]/.test(sample)) return "hi";
+
+  const shortReply =
+    /^(haan|han|ha|yes|yeah|yep|ok|okay|theek hai|thik hai|bilkul|acha|accha|sure|no|nahi|nhi|thanks|thank you)[.! ]*$/i.test(sample);
+
+  if (shortReply && previousUserText?.trim()) {
+    return detectResponseLanguage(previousUserText);
+  }
+
   const isAscii = /^[\p{ASCII}]*$/u.test(sample);
   if (!isAscii) return "en";
+
   const strong = /\b(mujhe|muje|kya|kyu|kyun|kaise|kese|banao|banado|banana|banega|bnao|samjhao|smajh|samjha|batao|btao|dikhao|nahi|nhi|mera|meri|mere|chahiye|hogaya|raha|karna|karo|kardo|krdo|isko|usko|isme|abhi|kehna)\b/i.test(sample);
+
   const markers = (sample.match(new RegExp(HINGLISH_MARKERS.source, "gi")) ?? []).length;
   if (strong && markers >= 1) return "hinglish";
   if (markers >= 2) return "hinglish";
-  // Common Hinglish request/question forms mixed with product words
+
   if (/\b(app|website|login|page|feature|backend|frontend|design|button|project|reports?|monthly|report)\b/i.test(sample) && /\b(bana|banao|bnao|samjha|smajh|batao|btao|kya|kaise|kese|dikhao|kar do|kr do|krdo|theek karo|thik karo|add kar|jod do|bhi|ab)\b/i.test(sample)) return "hinglish";
-  // Short imperative Hinglish like "isko theek karo"
+
   if (/\b(isko|usko|isme|isey|ise)\b/i.test(sample) && /\b(theek karo|thik karo|sahi karo|badal do|hata do|jod do|add kar)\b/i.test(sample)) return "hinglish";
+
   return "en";
 }
-
 export function responseLanguageInstruction(language: ResponseLanguage): string {
   if (language === "hi") return "Respond in Hindi using Devanagari script. Do not switch to English or Roman Hindi unless quoting user text/code.";
   if (language === "hinglish") return "Respond in Hinglish/Roman Hindi (Hindi written in English/Latin letters), matching the user's script. Do not convert the response to Devanagari Hindi.";
