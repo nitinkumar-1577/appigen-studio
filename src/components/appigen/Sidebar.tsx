@@ -232,7 +232,7 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
     )}
 
     <div
-    className={`fixed left-0 top-0 z-50 hidden items-start md:flex ${
+   className={`fixed left-0 top-0 h-dvh z-50 hidden items-start md:flex ${
         overlayOpen ? "w-[332px]" : "w-11"
       }`}
       onMouseEnter={handleDesktopTriggerEnter}
