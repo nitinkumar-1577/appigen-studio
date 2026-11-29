@@ -1386,6 +1386,10 @@ const unsubscribeSession = subscribeToStudioSession(
   };
 
   const handleBuild = async (stage?: string) => {
+    const isDeferredSelectedProjectBuild =
+      deferredSelectedProjectBuildRef.current;
+    deferredSelectedProjectBuildRef.current = false;
+
     const selectedProjectAtSubmit = pendingSavedProjectRef.current;
     const trimmed = prompt.trim();
     if (!trimmed) {
