@@ -1563,7 +1563,7 @@ const selectedChats = rankedChats
 
   return [...selectedIndexes]
     .sort((a, b) => a - b)
-    .slice(-8)
+    .slice(0,12)
     .map((index) => {
       const { role, content, timestamp } = messages[index];
 
