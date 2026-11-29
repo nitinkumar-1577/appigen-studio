@@ -67,48 +67,73 @@ const DEVANAGARI = /[\u0900-\u097F]/;
 // Unambiguous Hinglish/Roman-Hindi markers (avoid words common in plain English like "is", "me", "to", "do")
 const HINGLISH_MARKERS = /\b(mujhe|muje|mujhko|mera|meri|mere|kya|kyu|kyun|kaise|kese|kaisa|kaisi|krna|karna|karo|kardo|karke|krdo|kr|bana|banao|banado|banana|banega|bnao|bna|samjha|samjhao|samjho|samajh|smajh|samjh|batao|bata|btao|dikhao|dikha|wala|waala|wali|ismein|isme|usme|usko|isko|isey|ise|nahi|nhi|nai|tha|thi|abhi|ab|bhi|thoda|zyada|bahut|accha|acha|theek|thik|galat|pehle|dobara|phir|chahiye|hogya|hogaya|raha|rahi|rahe|mein|kaam|liye|dena|kehna|keh|chahta|chahti|hu|hun|baat)\b/i;
 
-
 export function detectResponseLanguage(
   text: string,
-  previousUserText?: string,
+  previousUserText?: string | string[],
 ): ResponseLanguage {
-  const sample = text.trim();
-  if (!sample) return previousUserText?.trim()
-    ? detectResponseLanguage(previousUserText)
-    : "en";
+  const history = (
+    Array.isArray(previousUserText)
+      ? previousUserText
+      : previousUserText
+        ? [previousUserText]
+        : []
+  ).filter((item) => item.trim());
 
-  if (DEVANAGARI.test(sample)) return "hi";
+  const getClearLanguage = (value: string): ResponseLanguage | null => {
+    const sample = value.trim();
 
-  const isAscii = /^[\p{ASCII}]*$/u.test(sample);
-  if (!isAscii) return "en";
+    if (!sample) return null;
+    if (DEVANAGARI.test(sample)) return "hi";
+    if (!/^[\p{ASCII}]*$/u.test(sample)) return null;
 
-  const strong = /\b(mujhe|muje|mujhko|kya|kyu|kyun|kaise|kese|banao|banado|banana|banega|bnao|samjhao|smajh|samjha|batao|btao|dikhao|nahi|nhi|nai|mera|meri|mere|chahiye|hogaya|raha|karna|karo|kardo|krdo|isko|usko|isme|abhi|kehna|hu|hun|ho|tum|tumhe|tumko|pasand|phir|pehle|phle|kho)\b/i.test(sample);
+    const strong =
+      /\b(mujhe|muje|mujhko|kya|kyu|kyun|kaise|kese|banao|banado|banana|banega|bnao|samjhao|smajh|samjha|batao|btao|dikhao|nahi|nhi|nai|mera|meri|mere|chahiye|hogaya|raha|karna|karo|kardo|krdo|isko|usko|isme|abhi|kehna|hu|hun|ho|tum|tumhe|tumko|pasand|phir|pehle|phle|kho)\b/i.test(sample);
 
-  const markers = (sample.match(new RegExp(HINGLISH_MARKERS.source, "gi")) ?? []).length;
+    const markers = (
+      sample.match(new RegExp(HINGLISH_MARKERS.source, "gi")) ?? []
+    ).length;
 
-  if (strong && markers >= 1) return "hinglish";
-  if (markers >= 2) return "hinglish";
+    if ((strong && markers >= 1) || markers >= 2) {
+      return "hinglish";
+    }
 
-  const shortOrAmbiguous = sample.split(/\s+/).length <= 3;
+    if (
+      /\b(app|website|login|page|feature|backend|frontend|design|button|project|reports?|monthly|report)\b/i.test(sample) &&
+      /\b(bana|banao|bnao|samjha|smajh|batao|btao|kya|kaise|kese|dikhao|kar do|kr do|krdo|theek karo|thik karo|add kar|jod do|bhi|ab)\b/i.test(sample)
+    ) {
+      return "hinglish";
+    }
 
-  const clearEnglish = /\b(i am|i'm|you are|you're|what is|what are|how do|how can|please explain|tell me|thank you|thanks|good morning|good night)\b/i.test(sample);
+    if (
+      /\b(isko|usko|isme|isey|ise)\b/i.test(sample) &&
+      /\b(theek karo|thik karo|sahi karo|badal do|hata do|jod do|add kar)\b/i.test(sample)
+    ) {
+      return "hinglish";
+    }
 
-  if (
-    shortOrAmbiguous &&
-    !clearEnglish &&
-    previousUserText?.trim()
-  ) {
-    return detectResponseLanguage(previousUserText);
-  }
+    if (
+      /\b(i am|i'm|you are|you're|what is|what are|how do|how can|please explain|tell me|thank you|thanks|good morning|good night)\b/i.test(sample)
+    ) {
+      return "en";
+    }
 
-  if (/\b(app|website|login|page|feature|backend|frontend|design|button|project|reports?|monthly|report)\b/i.test(sample) &&
-    /\b(bana|banao|bnao|samjha|smajh|batao|btao|kya|kaise|kese|dikhao|kar do|kr do|krdo|theek karo|thik karo|add kar|jod do|bhi|ab)\b/i.test(sample)) {
-    return "hinglish";
-  }
+    return null;
+  };
 
-  if (/\b(isko|usko|isme|isey|ise)\b/i.test(sample) &&
-    /\b(theek karo|thik karo|sahi karo|badal do|hata do|jod do|add kar)\b/i.test(sample)) {
-    return "hinglish";
+  const current = text.trim();
+  const currentLanguage = getClearLanguage(current);
+
+  if (currentLanguage) return currentLanguage;
+
+  const shortOrAmbiguous =
+    !current || current.split(/\s+/).length <= 3;
+
+  if (shortOrAmbiguous) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const previousLanguage = getClearLanguage(history[i]);
+
+      if (previousLanguage) return previousLanguage;
+    }
   }
 
   return "en";
