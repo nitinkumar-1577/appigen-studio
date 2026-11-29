@@ -5,7 +5,6 @@ import {
   intentSummary,
   responseLanguageInstruction,
 } from "./conversationIntelligence";
-import { analyzeIntent, detectResponseLanguage, intentSummary, responseLanguageInstruction } from "./conversationIntelligence";
 
 describe("conversation intelligence", () => {
   it("detects Hindi Devanagari and answers without build", () => {
