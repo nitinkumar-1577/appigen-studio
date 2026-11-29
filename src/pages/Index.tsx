@@ -225,6 +225,7 @@ const pendingSavedProjectRef = useRef<{
   activeJob: Awaited<ReturnType<typeof loadLatestBuildJob>>;
 } | null>(null);
 const [resumePendingProjectBuild, setResumePendingProjectBuild] = useState(false);
+  const pendingBuildPromptRef = useRef<string | null>(null);
 const studioWorkspaceSnapshotRef = useRef<{
   prompt: string;
   doc: string;
