@@ -1506,6 +1506,24 @@ const resolvedBuildAllowed = shouldAllowResolvedBuild(
 
 
 
+const buildIntents = [
+  "new_app_creation",
+  "existing_project_edit",
+  "follow_up_modification",
+  "bug_fixing",
+  "undo_revert",
+] as const;
+
+const needsBuildClarification =
+  result.needsClarification === true &&
+  (
+    buildIntents.includes(result.intent) ||
+    (
+      result.intent === "clarification" &&
+      (fallbackIntent.shouldBuild || fallbackIntent.needsClarification)
+    )
+  );
+
 intent = {
   ...fallbackIntent,
   intent: allowedIntents.includes(result.intent)
@@ -1513,8 +1531,9 @@ intent = {
     : fallbackIntent.intent,
   shouldBuild: resolvedBuildAllowed,
   isQuestion: fallbackIntent.isQuestion || result.isQuestion === true,
-needsClarification: result.needsClarification === true,
+  needsClarification: needsBuildClarification,
 };
+      
 
 
 if (
