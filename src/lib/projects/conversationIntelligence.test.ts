@@ -228,7 +228,7 @@ describe("follow-up resolution", () => {
     expect(undo.referencesPrevious).toBe(true);
 
     const fileRef = resolveFollowUp("Ab isme image add karo", { hasExistingProject: true, recentFiles: ["src/components/Hero.tsx"] });
-    expect(fileRef.referencesPrevious).toBe(false);
+expect(fileRef.referencesPrevious).toBe(true);
     expect(fileRef.mentionedFiles).toEqual([]);
 
     const named = resolveFollowUp("Hero.tsx me image add karo", { hasExistingProject: true, recentFiles: ["src/components/Hero.tsx"] });
