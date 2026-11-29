@@ -21,7 +21,17 @@ export interface IntentAnalysis {
   confidence: number;
   reasons: string[];
 }
-
+export function shouldAllowResolvedBuild(
+  localIntent: IntentAnalysis,
+  aiShouldBuild: boolean,
+): boolean {
+  return (
+    localIntent.shouldBuild &&
+    aiShouldBuild &&
+    !localIntent.isQuestion &&
+    !localIntent.needsClarification
+  );
+}
 const DEVANAGARI = /[\u0900-\u097F]/;
 // Unambiguous Hinglish/Roman-Hindi markers (avoid words common in plain English like "is", "me", "to", "do")
 const HINGLISH_MARKERS = /\b(mujhe|muje|mujhko|mera|meri|mere|kya|kyu|kyun|kaise|kese|kaisa|kaisi|krna|karna|karo|kardo|karke|krdo|kr|bana|banao|banado|banana|banega|bnao|bna|samjha|samjhao|samjho|samajh|smajh|samjh|batao|bata|btao|dikhao|dikha|wala|waala|wali|ismein|isme|usme|usko|isko|isey|ise|nahi|nhi|nai|tha|thi|abhi|ab|bhi|thoda|zyada|bahut|accha|acha|theek|thik|galat|pehle|dobara|phir|chahiye|hogya|hogaya|raha|rahi|rahe|mein|kaam|liye|dena|kehna|keh|chahta|chahti|hu|hun|baat)\b/i;
