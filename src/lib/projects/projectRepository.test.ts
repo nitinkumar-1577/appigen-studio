@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearProjectVersions, deleteProject, loadMostRecentProject, loadProjects, loadProject, persistProject } from "./projectRepository";
-
+import {
+  clearProjectVersions,
+  deleteProject,
+  loadMostRecentProject,
+  loadProjects,
+  loadProject,
+  loadProjectMemory,
+  persistProject,
+  saveProjectMemory,
+} from "./projectRepository";
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
 }));
@@ -166,5 +174,46 @@ describe("project repository account ownership", () => {
       expectedUpdatedAt: "stale-revision",
     })).resolves.toBe("project-a");
     expect(latestQuery.maybeSingle).toHaveBeenCalled();
+  });
+    it("loads cloud memory only for the active project owner", async () => {
+    const memory = {
+      projectKey: "project-a",
+      requirements: ["Keep sidebar"],
+    };
+    const query = createQuery({
+      data: { project_memory: memory },
+      error: null,
+    });
+    mocks.from.mockReturnValue(query);
+
+    await expect(loadProjectMemory("project-a", "user-a")).resolves.toEqual(memory);
+
+    expect(query.select).toHaveBeenCalledWith("project_memory");
+    expect(query.eq).toHaveBeenCalledWith("id", "project-a");
+    expect(query.eq).toHaveBeenCalledWith("user_id", "user-a");
+    expect(query.is).toHaveBeenCalledWith("deleted_at", null);
+  });
+
+  it("saves cloud memory only for the active project owner", async () => {
+    const memory = {
+      projectKey: "project-a",
+      requirements: ["Keep sidebar"],
+    };
+    const query = createQuery({
+      data: { id: "project-a" },
+      error: null,
+    });
+    mocks.from.mockReturnValue(query);
+
+    await expect(
+      saveProjectMemory("project-a", "user-a", memory),
+    ).resolves.toBeUndefined();
+
+    expect(query.update).toHaveBeenCalledWith({
+      project_memory: memory,
+    });
+    expect(query.eq).toHaveBeenCalledWith("id", "project-a");
+    expect(query.eq).toHaveBeenCalledWith("user_id", "user-a");
+    expect(query.is).toHaveBeenCalledWith("deleted_at", null);
   });
 });
