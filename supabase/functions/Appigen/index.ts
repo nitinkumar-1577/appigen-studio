@@ -1752,6 +1752,7 @@ async function answerProjectQuestion(
     const chatModel = modelForTask(models, model, getDefaultModel(provider), "chat");
     const context = code ? relevantProjectSource(code, prompt) : "(This is a general conversation before a project has been created.)";
     const projectMemoryBlock = [extraContext?.understandingText, extraContext?.memoryText, extraContext?.changeText].filter(Boolean).join("\n\n");
+   
     const langRule = responseLanguageContract({ responseLanguage: extraContext?.responseLanguage });
     const intentRule = extraContext?.intent ? `Detected intent: ${extraContext.intent}.` : "";
     const data = await completeChat(provider, providerKey(providers, provider)!, {
@@ -1825,7 +1826,13 @@ webSearchMessage?: string;
         extraContext?.understandingText,
         extraContext?.memoryText,
         extraContext?.changeText,
-      ].filter(Boolean).join("\n\n");
+      ].const conversationHistoryBlock = conversation
+  .slice(-40)
+  .map((turn) =>
+    `${turn.role === "user" ? "USER" : "APPIGEN"}: ${turn.content.slice(0, 1800)}`
+  )
+  .join("\n\n");
+        filter(Boolean).join("\n\n");
 
       const messages = [
         {
@@ -1838,6 +1845,9 @@ ${responseLanguageContract({ responseLanguage: extraContext?.responseLanguage })
 ${extraContext?.intent ? `Detected intent: ${extraContext.intent}.` : ""}
 ${extraContext?.conversationUnderstanding
   ? `CONVERSATION UNDERSTANDING (AI interpretation; use as a hypothesis, not unquestionable truth):\n${extraContext.conversationUnderstanding}\n`
+  : ""}
+  ${conversationHistoryBlock
+  ? `AUTHORITATIVE RECENT CONVERSATION HISTORY:\n${conversationHistoryBlock}\nUse this actual transcript to answer questions about earlier messages. Never claim that no earlier conversation exists when relevant messages are present.\n`
   : ""}
 Follow these conversation rules:
 - Treat the supplied conversation as one continuous dialogue, not as separate unrelated messages.
