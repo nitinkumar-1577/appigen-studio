@@ -1802,9 +1802,105 @@ if (
       return;
     }
   }
+   
+    }
+
+    const selectedProject = selectedProjectAtSubmit.project;
+    let selectedActiveJob = selectedProjectAtSubmit.activeJob;
+
+    try {
+      if (selectedActiveJob?.status === "paused") {
+        const resumedJob = await resumeBuildJob(
+          selectedActiveJob.id,
+          session.user.id
+        );
+
+        if (!resumedJob) {
+          throw new Error("The saved project's paused build could not be resumed.");
+        }
+
+        selectedActiveJob = resumedJob;
+      }
+
+      openedSavedProjectRef.current = true;
+      pendingSavedProjectRef.current = null;
+
+      setProjectId(selectedProject.id);
+      setProjectUpdatedAt(selectedProject.updated_at);
+      setLastSyncedCode(selectedProject.code);
+      lastSyncedPromptRef.current = selectedProject.prompt;
+      lastSyncedTitleRef.current = selectedProject.title;
+      lastSyncedMessagesRef.current = JSON.stringify(selectedProject.messages);
+      promptDirtyRef.current = false;
+
+      setProjectTitle(selectedProject.title);
+      setTitleManuallyEdited(true);
+      setLastCode(selectedProject.code);
+      setWorkingCode(selectedActiveJob?.working_code || selectedProject.code);
+      setMessages(selectedProject.messages);
+      setVersions(selectedProjectAtSubmit.versions);
+      setDoc(buildDocFromPrompt(selectedProject.prompt, selectedProject.code));
+
+      setQualityState(emptyQualityState());
+      setChangeBaseCode(null);
+
+      const restoredFiles = Array.isArray(selectedActiveJob?.build_files)
+        ? selectedActiveJob.build_files as BuildFileProgress[]
+        : [];
+      const restoredTimeline = Array.isArray(selectedActiveJob?.build_timeline)
+        ? selectedActiveJob.build_timeline as string[]
+        : [];
+
+      setBuildFiles(restoredFiles);
+      buildFilesRef.current = restoredFiles;
+      setBuildTimeline(restoredTimeline);
+      buildTimelineRef.current = restoredTimeline;
+
+      partialBuildRef.current = null;
+      durableQueueAcceptedRef.current = Boolean(selectedActiveJob);
+
+      setProgressStage(selectedActiveJob?.current_stage || "Planning");
+      setActivityStartedAt(
+        selectedActiveJob
+          ? Date.parse(selectedActiveJob.created_at)
+          : undefined
+      );
+      setActivityExplanation(undefined);
+
+      setIsBuilding(Boolean(selectedActiveJob));
+      setIsGeneratingApp(Boolean(selectedActiveJob));
+      setIsChatThinking(false);
+
+      setView("studio");
+      setSidebarActiveView("studio");
+      setSidebarPinned(true);
+      setSidebarHidden(false);
+      setSidebarOverlayOpen(false);
+      setMobileSidebarOpen(false);
+      setMobileStudioTab(
+        selectedActiveJob || hasGeneratedAppSource(selectedProject.code)
+          ? "preview"
+          : "chat"
+      );
+
+      setPrompt(trimmed);
+      pendingBuildPromptRef.current = trimmed;
+      setResumePendingProjectBuild(true);
+      return;
+    } catch (error) {
+      toast({
+        title: "Saved project could not be activated",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Please retry. Your Studio workspace has been preserved.",
+        variant: "destructive",
+      });
+      return;
+    }
     }
     const buildStartedAt = Date.now();
-    
+
 
     // Prevent duplicate account-level builds.
 if (!selectedProjectAtSubmit && !questionMode && session?.user?.id) {      const activeJob = await loadLatestActiveBuildJob(session.user.id);
