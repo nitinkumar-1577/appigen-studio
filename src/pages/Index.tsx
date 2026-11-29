@@ -1427,7 +1427,7 @@ const understandingStartedAt = Date.now();
 
   
 const shouldLoadArchivedConversation = asksAboutArchivedConversation(trimmed);
-      /(?:पिछली बातचीत|पिछली चैट|पुरानी बातचीत|पुरानी चैट|याद है|याद करो|हमने पहले)/.test(trimmed);
+     
 if (session?.user?.id && shouldLoadArchivedConversation) {
       try {
         const archivedChats = await loadAccountConversationArchive(session.user.id, 40);
