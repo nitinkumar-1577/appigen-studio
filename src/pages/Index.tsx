@@ -1428,8 +1428,15 @@ const understandingStartedAt = Date.now();
 
     if (session?.user?.id) {
       try {
+    
+    const asksAboutArchivedConversation =
+      /\b(?:do you remember|can you recall|what did (?:i|we) (?:say|ask|decide)|what was (?:the|our) (?:previous|last)|previous chat|earlier chat|past conversation|old conversation|last conversation|last time we|we (?:discussed|talked about) (?:before|earlier|last time)|i (?:told|asked) you (?:before|earlier|last time)|pichli chat|purani chat|pichli baat|yaad hai|yaad karo|humne pehle)\b/i.test(trimmed) ||
+      /(?:पिछली बातचीत|पिछली चैट|पुरानी बातचीत|पुरानी चैट|याद है|याद करो|हमने पहले)/.test(trimmed);
+
+    if (session?.user?.id && asksAboutArchivedConversation) {
+      try {
         const archivedChats = await loadAccountConversationArchive(session.user.id, 40);
-      
+
         const archivedTurns = archivedChats
           .filter((chat) => chat.projectId !== projectId)
           .flatMap((chat) =>
@@ -1445,11 +1452,11 @@ const understandingStartedAt = Date.now();
           ...archivedTurns.slice(-24).map(({ role, content }) => ({ role, content })),
           ...conversationContext.slice(-16),
         ];
-
       } catch (error) {
         console.warn("Could not load previous conversation archive:", error);
       }
     }
+
   const fallbackIntent = analyzeIntent(trimmed, {
   hasExistingProject: Boolean(lastCode),
   conversation: conversationContext,
