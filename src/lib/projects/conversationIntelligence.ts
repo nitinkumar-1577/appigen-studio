@@ -21,7 +21,19 @@ export interface IntentAnalysis {
   confidence: number;
   reasons: string[];
 }
+function isNegativeConversation(prompt?: string): boolean {
+  if (!prompt?.trim()) return false;
 
+  const text = prompt.trim().toLowerCase();
+
+  const hasNegation =
+    /\b(nahi|nhi|nai|mat|no|not|never)\b|नहीं|मत/.test(text);
+
+  const hasExplicitAction =
+    /\b(build|create|generate|develop|implement|banao|bana do|bnao|kar do|kr do|add|change|update|modify|edit|fix|remove|delete|undo|revert)\b|बनाओ|बना दो|जोड़ दो|ठीक करो|बदल दो/.test(text);
+
+  return hasNegation && !hasExplicitAction;
+}
 export function shouldAllowResolvedBuild(
   localIntent: IntentAnalysis,
   aiResult: {
