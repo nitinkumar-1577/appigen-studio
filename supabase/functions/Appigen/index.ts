@@ -1061,8 +1061,7 @@ ${conversation.slice(-24).map((turn) => `$DIL2: $DIL3`).join("\n") |
         intent,
         shouldBuild,
         isQuestion: parsed.isQuestion === true,
-        needsClarification: parsed.needsClarification === true && !shouldBuild,
-        resolvedPrompt: typeof parsed.resolvedPrompt === "string" &&
+needsClarification: parsed.needsClarification === true,        resolvedPrompt: typeof parsed.resolvedPrompt === "string" &&
           parsed.resolvedPrompt.trim()
           ? parsed.resolvedPrompt.trim().slice(0, 12000)
           : prompt,
