@@ -1513,8 +1513,7 @@ intent = {
     : fallbackIntent.intent,
   shouldBuild: resolvedBuildAllowed,
   isQuestion: fallbackIntent.isQuestion || result.isQuestion === true,
-  needsClarification:
-    fallbackIntent.needsClarification || result.needsClarification === true,
+needsClarification: result.needsClarification === true,
 };
 
 
