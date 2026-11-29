@@ -226,6 +226,7 @@ const pendingSavedProjectRef = useRef<{
 } | null>(null);
 const [resumePendingProjectBuild, setResumePendingProjectBuild] = useState(false);
   const pendingBuildPromptRef = useRef<string | null>(null);
+  const handleBuildRef = useRef<((stage?: string) => Promise<void>) | null>(null);
 const studioWorkspaceSnapshotRef = useRef<{
   prompt: string;
   doc: string;
