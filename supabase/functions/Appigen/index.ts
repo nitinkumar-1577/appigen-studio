@@ -2268,13 +2268,24 @@ Deno.serve(async (req) => {
     if (mode === "chat")
     {
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-      const code = typeof body.code === "string" ? body.code : "";
-      if (!prompt) return jsonResponse({ error: "Question missing" }, 400);
-      const conversation: ConversationTurn[] = Array.isArray(body.conversation)
-        ? body.conversation.slice(-24).filter((turn): turn is Record<string, unknown> =>
-          isRecord(turn) && (turn.role === "user" || turn.role === "assistant") && typeof turn.content === "string")
-          .map((turn) => ({ role: turn.role as "user" | "assistant", content: (turn.content as string).slice(0, 2400) }))
-        : [];
+     const conversation: ConversationTurn[] = Array.isArray(body.conversation)
+  ? selectConversationHistory(
+      body.conversation
+        .filter(
+          (turn): turn is Record<string, unknown> =>
+            isRecord(turn) &&
+            (turn.role === "user" || turn.role === "assistant") &&
+            typeof turn.content === "string"
+        )
+        .map((turn) => ({
+          role: turn.role as "user" | "assistant",
+          content: turn.content as string,
+        })),
+      200,
+      48000,
+      6000,
+    )
+  : [];
       const contextBrief = projectContextBrief(code || undefined, prompt, body);
       const conversationUnderstanding =
   typeof body.conversationUnderstanding === "string"
