@@ -254,6 +254,23 @@ const [activityExplanation, setActivityExplanation] = useState<string | undefine
 const buildFilesRef = useRef<BuildFileProgress[]>([]);
 const buildTimelineRef = useRef<string[]>([]);
 const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  
+const hasAppWorkspace = isGeneratingApp || Boolean(lastCode);
+
+const hasStartedProject =
+  Boolean(projectId) ||
+  Boolean(lastCode) ||
+  isGeneratingApp ||
+  messages.length > 0;
+
+useEffect(() => {
+  if (view === "studio" && !hasAppWorkspace) {
+    setSidebarHidden(false);
+    setSidebarPinned(true);
+    setSidebarOverlayOpen(false);
+  }
+}, [view, hasAppWorkspace]);
+
 const [mobileStudioTab, setMobileStudioTab] = useState<"chat" | "preview">(initialState.mobileTab);
 
   // Restore the existing desktop layout state and listener.
