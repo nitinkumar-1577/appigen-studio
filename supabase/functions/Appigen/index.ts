@@ -1822,11 +1822,13 @@ webSearchMessage?: string;
       const context = code
         ? relevantProjectSource(code, prompt)
         : "(This is a general conversation before a project has been created.)";
-      const projectMemoryBlock = [
-        extraContext?.understandingText,
-        extraContext?.memoryText,
-        extraContext?.changeText,
-      ].const conversationHistoryBlock = conversation
+     const projectMemoryBlock = [
+  extraContext?.understandingText,
+  extraContext?.memoryText,
+  extraContext?.changeText,
+].filter(Boolean).join("\n\n");
+
+const conversationHistoryBlock = conversation
   .slice(-40)
   .map((turn) =>
     `${turn.role === "user" ? "USER" : "APPIGEN"}: ${turn.content.slice(0, 1800)}`
