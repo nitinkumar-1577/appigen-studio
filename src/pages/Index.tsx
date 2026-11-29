@@ -1384,13 +1384,14 @@ const unsubscribeSession = subscribeToStudioSession(
   };
 
   const handleBuild = async (stage?: string) => {
+    const selectedProjectAtSubmit = pendingSavedProjectRef.current;
     const trimmed = prompt.trim();
     if (!trimmed) {
       toast({ title: "Prompt is empty", description: "Describe the app you want to build first.", variant: "destructive" });
       return;
     }
         // If a durable build is already active, append this prompt to that same build.
-    if (session?.user?.id) {
+if (session?.user?.id && !selectedProjectAtSubmit) {
       try {
         const activeJob = await loadLatestActiveBuildJob(session.user.id);
 
