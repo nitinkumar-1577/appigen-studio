@@ -659,20 +659,17 @@ if (isRemoteStudioReset && projectId) {
         ) {
           return;
         }
-const project = await loadProject(remote.project_id, userId);
-if (disposed || openedSavedProjectRef.current) return;
-writeProjectMemory(project.id, project.project_memory as ProjectMemory);
         try {
-          const project = await loadProject(remote.project_id, userId);
-if (disposed || openedSavedProjectRef.current) return;
-writeProjectMemory(project.id, project.project_memory as ProjectMemory);
-       if (remote.project_id) {
-  const project = await loadProject(remote.project_id, userId);
-         const project = await loadProject(remote.project_id, userId);
-if (disposed || openedSavedProjectRef.current) return;
-writeProjectMemory(project.id, project.project_memory as ProjectMemory);
-  if (disposed || openedSavedProjectRef.current) return;
+          if (remote.project_id) {
+            const project = await loadProject(remote.project_id, userId);
+            if (disposed || openedSavedProjectRef.current) return;
 
+            writeProjectMemory(
+              project.id,
+              project.project_memory as ProjectMemory,
+            );
+
+            const projectVersions = await loadProjectVersions(project.id, userId);
   const projectVersions = await loadProjectVersions(project.id, userId);
   if (disposed || openedSavedProjectRef.current) return;
             setProjectId(project.id);
