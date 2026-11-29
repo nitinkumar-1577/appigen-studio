@@ -564,6 +564,7 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
     const unsubscribe = subscribeToStudioSession(userId, (remote) => {
       void (async () => {
         const remoteMessages = Array.isArray(remote.messages) ? remote.messages : [];
+        
         const remoteSnapshot = JSON.stringify({
           project_id: remote.project_id,
           title: remote.title,
@@ -573,6 +574,7 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
 
         if (remoteSnapshot === lastStudioSessionSerializedRef.current) return;
         if (studioSessionHydratingRef.current) return;
+        if (openedSavedProjectRef.current) return;
         const isRemoteStudioReset =
   !remote.project_id &&
   remote.title === "Untitled Project" &&
@@ -601,8 +603,8 @@ if (isRemoteStudioReset && projectId) {
 
         try {
           if (remote.project_id) {
-            const project = await loadProject(remote.project_id, userId);
-            if (disposed) return;
+       const projectVersions = await loadProjectVersions(project.id, userId);
+if (disposed || openedSavedProjectRef.current) return;
 
             const projectVersions = await loadProjectVersions(project.id, userId);
             if (disposed) return;
