@@ -768,7 +768,7 @@ if (
   return;
 }
         activateStudioView();
-        }
+   
         try {
           if (remote.project_id) {
             const project = await loadProject(remote.project_id, userId);
