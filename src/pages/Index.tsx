@@ -3951,11 +3951,40 @@ const showStudioWorkspace =
     <Menu className="h-5 w-5" />
   </button>
 )}
-         {view === "studio" ? (
-             <h1 className="min-w-0 max-w-[18ch] sm:max-w-[40ch] truncate font-display text-sm sm:text-base font-semibold text-foreground">{projectTitle}</h1>
-              ) : (
-                <h1 className="truncate font-display text-sm sm:text-base font-semibold text-foreground">{VIEW_TITLES[view]}</h1>
-              )}
+         {viewedSavedProject ? (
+  <div className="flex min-w-0 items-center gap-2">
+    <button
+      type="button"
+      onClick={() => {
+        pendingSavedProjectRef.current = null;
+        setViewedSavedProject(null);
+        restoreStudioWorkspaceSnapshot();
+        setView("apps");
+        setSidebarActiveView("apps");
+      }}
+      className="flex shrink-0 items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft className="h-4 w-4" />
+      Back
+    </button>
+    <h1 className="min-w-0 truncate font-display text-sm font-semibold text-foreground">
+      {projectTitle}
+    </h1>
+  </div>
+) : view === "studio" ? (
+  <h1 className="min-w-0 max-w-[18ch] sm:max-w-[40ch] truncate font-display text-sm sm:text-base font-semibold text-foreground">
+    {projectTitle}
+  </h1>
+) : (
+  <h1 className="truncate font-display text-sm sm:text-base font-semibold text-foreground">
+    {VIEW_TITLES[view]}
+  </h1>
+)}
+{view === "studio" && (
+  <span className="hidden rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-primary sm:inline">
+    {titleManuallyEdited && projectTitle !== "Untitled Project" ? "Draft" : "Auto title"}
+  </span>
+)}
            {view === "studio" && (
                 <span className="hidden rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-primary sm:inline">
 {titleManuallyEdited && projectTitle !== "Untitled Project" ? "Draft" : "Auto title"}                </span>
