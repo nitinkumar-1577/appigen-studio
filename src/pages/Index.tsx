@@ -4277,8 +4277,7 @@ onViewProject={(p) => {
       setProjectUpdatedAt(project.updated_at);
       setProjectTitle(project.title);
       setTitleManuallyEdited(true);
-      setPrompt("");
-      setLastCode(project.code || "");
+setPrompt(project.prompt || "");      setLastCode(project.code || "");
       setWorkingCode(activeJob?.working_code || project.code || "");
       setDoc(buildDocFromPrompt(project.prompt || "", project.code || ""));
       setMessages(project.messages || []);
