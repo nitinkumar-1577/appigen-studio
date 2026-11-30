@@ -373,7 +373,7 @@ onClick={() => onViewProject?.(a)}
                     </div>
                     <div className="flex gap-2">
                       <button
-                        onClick={() => onOpenProject?.(a)}
+onClick={() => onViewProject?.(a)}
                         className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-smooth hover:bg-primary/20"
                       >
                         <Play className="h-3.5 w-3.5" /> Open
