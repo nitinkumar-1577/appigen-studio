@@ -4279,8 +4279,9 @@ onViewProject={(p) => {
       setTitleManuallyEdited(true);
 setPrompt(project.prompt || "");
 setLastCode(project.code || "");
-setLastSyncedCode(project.code || "");      setWorkingCode(activeJob?.working_code || project.code || "");
-      setDoc(buildDocFromPrompt(project.prompt || "", project.code || ""));
+setLastSyncedCode(project.code || "");
+setWorkingCode(activeJob?.working_code || project.code || "");
+    setDoc(buildDocFromPrompt(project.prompt || "", project.code || ""));
       setMessages(project.messages || []);
       setVersions(projectVersions);
       setQualityState(emptyQualityState());
