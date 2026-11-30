@@ -37,7 +37,7 @@ import { computeChangeRecord, formatChangeRecord } from "@/lib/projects/changeTr
 import { formatUnderstandingForPrompt, understandProject } from "@/lib/projects/projectUnderstanding";
 import { detectConflicts, formatMemoryForPrompt, updateProjectMemory } from "@/lib/projects/projectMemory";
 import type { ProjectMemory } from "@/lib/projects/projectMemory";
-import { clearProjectVersions,saveProjectMemory, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectVersions, pauseBuildJob, persistActivity, persistProject, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, type DurableBuildJob } from "@/lib/projects/projectRepository";
+import { clearProjectVersions,saveProjectMemory, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectVersions, pauseBuildJob, persistActivity, persistProject, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, type DurableBuildJob,type StoredProject, } from "@/lib/projects/projectRepository";
 import {loadLatestAccountBuildJob, loadLatestActiveBuildJob, subscribeToActiveBuildJobs, loadStudioSession, saveStudioSession, subscribeToStudioSession, loadAccountConversationArchive } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
 import { trackAnonymousUsage } from "@/lib/telemetry";
@@ -183,6 +183,7 @@ const Index = () => {
   const [prompt, setPrompt] = useState(initialState.prompt);
   const [doc, setDoc] = useState<string>(() => buildDocFromPrompt(initialState.prompt));
   const [view, setView] = useState<ViewKey>("studio");
+  const [viewedSavedProject, setViewedSavedProject] = useState<StoredProject | null>(null);
   const [sidebarActiveView, setSidebarActiveView] = useState<ViewKey>("studio");
   const [authOpen, setAuthOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
