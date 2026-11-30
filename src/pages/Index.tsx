@@ -4203,7 +4203,32 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
            <div className={view === "apps" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
               <MyAppsPage
                 onNavigate={navigateView}
-                onOpenSignIn={() => setAuthOpen(true)}
+         onViewProject={(p) => {
+  if (!session?.user.id) {
+    toast({
+      title: "Sign in required",
+      description: "Sign in to view your saved project.",
+      variant: "destructive",
+    });
+    return;
+  }
+
+  void (async () => {
+    try {
+      const project = await loadProject(p.id, session.user.id);
+      setViewedSavedProject(project);
+    } catch (error) {
+      toast({
+        title: "Could not open project",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Please retry after checking your connection.",
+        variant: "destructive",
+      });
+    }
+  })();
+}}       onOpenSignIn={() => setAuthOpen(true)}
                       
 onOpenProject={(p) => {
   if (!session?.user.id) {
