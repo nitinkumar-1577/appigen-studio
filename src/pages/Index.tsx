@@ -1101,8 +1101,7 @@ const unsubscribeSession = subscribeToStudioSession(
         .catch((error: unknown) => toast({ title: "Project auto-save failed", description: error instanceof Error ? error.message : "Your latest changes could not be saved.", variant: "destructive" }));
     }, 650);
     return () => window.clearTimeout(timeout);
-  }, [authReady, user, session?.user.id, projectId, projectTitle, prompt, lastCode, messages]);
-
+  }, [authReady, user, session?.user.id, projectId, projectTitle, prompt, lastCode, messages, projectUpdatedAt]);
   const refreshQuality = (overrides: { code?: string | null; reviewFindings?: QualityState["reviewFindings"]; runtimeErrors?: RuntimeIssue[]; repairAttempts?: RepairAttempt[]; previewStatus?: "idle" | "pending" | "mounted" | "error"; previewSummary?: string } = {}) => {
     const code = overrides.code ?? lastCode ?? "";
     const runtimeErrors = overrides.runtimeErrors ?? runtimeIssuesRef.current;
