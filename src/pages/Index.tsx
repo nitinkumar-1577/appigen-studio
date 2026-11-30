@@ -767,6 +767,7 @@ if (
 ) {
   return;
 }
+        activateStudioView();
         }
         try {
           if (remote.project_id) {
