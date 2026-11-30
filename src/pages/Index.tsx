@@ -4200,6 +4200,14 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
               </>
             )}
             {view === "dashboard" && <DashboardPage userId={session?.user.id ?? null} onNavigate={navigateView} onOpenSignIn={() => setAuthOpen(true)} />}
+            {viewedSavedProject && view === "apps" && (
+  <div className="flex min-h-0 flex-1 flex-col">
+    <SavedProjectPage
+      project={viewedSavedProject}
+      onBack={() => setViewedSavedProject(null)}
+    />
+  </div>
+)}
            <div className={view === "apps" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
               <MyAppsPage
                 onNavigate={navigateView}
