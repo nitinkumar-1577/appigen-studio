@@ -4288,7 +4288,7 @@ setLastSyncedCode(project.code || "");      setWorkingCode(activeJob?.working_co
 
       lastSyncedPromptRef.current = project.prompt || "";
       lastSyncedTitleRef.current = project.title;
-      lastSyncedCodeRef.current = project.code || "";
+     
       lastSyncedMessagesRef.current = JSON.stringify(project.messages || []);
 
       const restoredFiles = Array.isArray(activeJob?.build_files)
