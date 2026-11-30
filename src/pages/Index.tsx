@@ -665,7 +665,103 @@ writeProjectMemory(project.id, project.project_memory as ProjectMemory);
 
         if (remoteSnapshot === lastStudioSessionSerializedRef.current) return;
         if (studioSessionHydratingRef.current) return;
-       if (
+     if (remoteSnapshot === lastStudioSessionSerializedRef.current) return;
+if (studioSessionHydratingRef.current) return;
+
+const wasViewingSavedProject = openedSavedProjectRef.current;
+const studioSnapshot = wasViewingSavedProject
+  ? studioWorkspaceSnapshotRef.current
+  : null;
+
+// Preserve the previous Studio workspace in My Apps before switching tabs.
+if (studioSnapshot && !studioSnapshot.projectId) {
+  const hasStudioContent = Boolean(
+    studioSnapshot.lastCode?.trim() ||
+    studioSnapshot.workingCode?.trim() ||
+    studioSnapshot.prompt.trim() ||
+    studioSnapshot.messages.some(
+      (message) => message.role === "user" && message.content.trim()
+    ) ||
+    studioSnapshot.isBuilding ||
+    studioSnapshot.isGeneratingApp ||
+    studioSnapshot.partialBuild
+  );
+
+  if (hasStudioContent) {
+    try {
+      const savedStudioId = await persistProject({
+        projectId: null,
+        userId,
+        title: studioSnapshot.projectTitle,
+        prompt: studioSnapshot.prompt,
+        code:
+          studioSnapshot.workingCode ??
+          studioSnapshot.lastCode ??
+          studioSnapshot.partialBuild?.code ??
+          "",
+        messages: studioSnapshot.messages,
+      });
+
+      const savedStudioProject = await loadProject(savedStudioId, userId);
+
+      studioSnapshot.projectId = savedStudioId;
+      studioSnapshot.projectUpdatedAt = savedStudioProject.updated_at;
+      studioSnapshot.lastSyncedCode = savedStudioProject.code;
+      studioSnapshot.lastSyncedPrompt = savedStudioProject.prompt;
+      studioSnapshot.lastSyncedTitle = savedStudioProject.title;
+      studioSnapshot.lastSyncedMessages = JSON.stringify(
+        savedStudioProject.messages
+      );
+    } catch (error) {
+      toast({
+        title: "Studio workspace could not be saved",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Please retry. Your existing workspace is still open.",
+        variant: "destructive",
+      });
+      return;
+    }
+  }
+}
+
+const activateStudioView = () => {
+  if (!wasViewingSavedProject) return;
+
+  openedSavedProjectRef.current = false;
+  studioWorkspaceSnapshotRef.current = null;
+
+  setViewedSavedProject(null);
+  setView("studio");
+  setSidebarActiveView("studio");
+  setSidebarPinned(true);
+  setSidebarHidden(false);
+  setSidebarOverlayOpen(false);
+  setMobileSidebarOpen(false);
+};
+
+const isRemoteStudioReset =
+  !remote.project_id &&
+  remote.title === "Untitled Project" &&
+  !remote.prompt?.trim() &&
+  remoteMessages.length === 0;
+
+if (isRemoteStudioReset && projectId && !wasViewingSavedProject) {
+  lastStudioSessionSerializedRef.current = remoteSnapshot;
+  resetDeletedProject();
+  return;
+}
+
+const localSnapshot = JSON.stringify({
+  project_id: projectId,
+  title: currentTitleRef.current,
+  prompt: currentPromptRef.current,
+  messages: currentMessagesRef.current,
+});
+
+if (
+  !wasViewingSavedProject &&
   lastStudioSessionSerializedRef.current !== null &&
   localSnapshot !== lastStudioSessionSerializedRef.current
 ) {
