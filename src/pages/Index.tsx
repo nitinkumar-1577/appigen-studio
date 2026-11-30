@@ -3909,7 +3909,8 @@ if (latestJob) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasAppWorkspace, sidebarHidden]);
-
+const showStudioWorkspace =
+  view === "studio" || Boolean(viewedSavedProject);
   if (!authReady || (user && accountProjectLoading)) {
     return (
       <div className="flex h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
