@@ -4208,7 +4208,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
             {viewedSavedProject && view === "apps" && (
   <div className="flex min-h-0 flex-1 flex-col">
     <SavedProjectPage
-      project={viewedSavedProject}
+project={viewedSavedProject.project}
       onBack={() => setViewedSavedProject(null)}
     />
   </div>
