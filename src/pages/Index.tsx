@@ -6,7 +6,6 @@ import { PromptPanel } from "@/components/appigen/PromptPanel";
 import { PreviewPanel } from "@/components/appigen/PreviewPanel";
 import { DashboardPage } from "@/components/appigen/pages/DashboardPage";
 import { MyAppsPage } from "@/components/appigen/pages/MyAppsPage";
-import { SavedProjectPage } from "@/components/appigen/pages/SavedProjectPage";
 import { TemplatesPage } from "@/components/appigen/pages/TemplatesPage";
 import { ApiSettingsPage } from "@/components/appigen/pages/ApiSettingsPage";
 import { PricingPage } from "@/components/appigen/pages/PricingPage";
@@ -187,7 +186,6 @@ const Index = () => {
     versions: LocalProjectVersion[];
     activeJob: DurableBuildJob | null;
   } | null>(null);
-  const [savedProjectPromptPending, setSavedProjectPromptPending] = useState<string | null>(null);
   const [sidebarActiveView, setSidebarActiveView] = useState<ViewKey>("studio");
   const [authOpen, setAuthOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -3436,13 +3434,7 @@ setIsBuilding(false);
       }
     }
   };
-useEffect(() => {
-  if (!savedProjectPromptPending) return;
-  if (prompt.trim() !== savedProjectPromptPending) return;
 
-  setSavedProjectPromptPending(null);
-  void handleBuild();
-}, [savedProjectPromptPending, prompt]);
   useEffect(() => {
     if (!resumePendingProjectBuild) return;
 
@@ -3985,10 +3977,7 @@ const showStudioWorkspace =
     {titleManuallyEdited && projectTitle !== "Untitled Project" ? "Draft" : "Auto title"}
   </span>
 )}
-           {view === "studio" && (
-                <span className="hidden rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-primary sm:inline">
-{titleManuallyEdited && projectTitle !== "Untitled Project" ? "Draft" : "Auto title"}                </span>
-              )}
+          
             </div>
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {view === "studio" && hasStartedProject && (
