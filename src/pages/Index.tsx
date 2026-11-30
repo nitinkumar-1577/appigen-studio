@@ -3920,8 +3920,7 @@ const showStudioWorkspace =
       <div className="relative flex flex-1 overflow-hidden">
        <Sidebar
   active={sidebarActiveView}
-  workspaceActive={view === "studio" && hasAppWorkspace}
-  onChange={navigateView}
+workspaceActive={(view === "studio" && hasAppWorkspace) || Boolean(viewedSavedProject)}  onChange={navigateView}
   onOpenSettings={() => setSettingsOpen(true)}
   onOpenSignIn={() => setAuthOpen(true)}
   onOpenPricing={() => setPricingOpen(true)}
@@ -3936,8 +3935,7 @@ const showStudioWorkspace =
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <header className="relative z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-3 sm:px-6 backdrop-blur-xl">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-              {view === "studio" && hasAppWorkspace && (
-  <button
+{((view === "studio" && hasAppWorkspace) || Boolean(viewedSavedProject)) && (  <button
     type="button"
     onMouseEnter={() => setSidebarOverlayOpen(true)}
     onClick={() => setSidebarOverlayOpen((prev) => !prev)}
