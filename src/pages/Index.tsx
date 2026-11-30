@@ -4219,7 +4219,11 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
   project={viewedSavedProject.project}
   versions={viewedSavedProject.versions}
   activeJob={viewedSavedProject.activeJob}
-  onBack={() => setViewedSavedProject(null)}
+onBack={() => {
+  pendingSavedProjectRef.current = null;
+  setViewedSavedProject(null);
+  restoreStudioWorkspaceSnapshot();
+}}
   onSaveCode={(newCode) => {
     void (async () => {
       const current = viewedSavedProject;
@@ -4435,7 +4439,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
 )}
 <div className={view === "apps" && !viewedSavedProject ? "flex min-h-0 flex-1 flex-col" : "hidden"}>              <MyAppsPage
                 onNavigate={navigateView}
-         onViewProject={(p) => {
+onViewProject={(p) => {
   if (!session?.user.id) {
     toast({
       title: "Sign in required",
@@ -4447,26 +4451,96 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
 
   void (async () => {
     try {
-   const userId = session.user.id;
+      const userId = session.user.id;
 
-const [project, projectVersions, latestJob] = await Promise.all([
-  loadProject(p.id, userId),
-  loadProjectVersions(p.id, userId),
-  loadLatestBuildJob(p.id, userId),
-]);
+      const [project, projectVersions, latestJob] = await Promise.all([
+        loadProject(p.id, userId),
+        loadProjectVersions(p.id, userId),
+        loadLatestBuildJob(p.id, userId),
+      ]);
 
-const activeJob =
-  latestJob &&
-  ["paused", "queued", "running", "retrying"].includes(latestJob.status)
-    ? latestJob
-    : null;
+      const activeJob =
+        latestJob &&
+        ["paused", "queued", "running", "retrying"].includes(latestJob.status)
+          ? latestJob
+          : null;
 
-setViewedSavedProject({
-  project,
-  versions: projectVersions,
-  activeJob,
-});
+      // Preserve the current Studio workspace before loading this project.
+      if (!studioWorkspaceSnapshotRef.current) {
+        saveStudioWorkspaceSnapshot();
+      }
+
+      openedSavedProjectRef.current = true;
+      pendingSavedProjectRef.current = {
+        project,
+        versions: projectVersions,
+        activeJob,
+      };
+
+      // Load the saved project into the existing Studio state.
+      setProjectId(project.id);
+      setProjectUpdatedAt(project.updated_at);
+      setProjectTitle(project.title);
+      setTitleManuallyEdited(true);
+      setPrompt("");
+      setLastCode(project.code || "");
+      setWorkingCode(activeJob?.working_code || project.code || "");
+      setDoc(buildDocFromPrompt(project.prompt || "", project.code || ""));
+      setMessages(project.messages || []);
+      setVersions(projectVersions);
+      setQualityState(emptyQualityState());
+      setChangeBaseCode(null);
+
+      lastSyncedPromptRef.current = project.prompt || "";
+      lastSyncedTitleRef.current = project.title;
+      lastSyncedCodeRef.current = project.code || "";
+      lastSyncedMessagesRef.current = JSON.stringify(project.messages || []);
+
+      const restoredFiles = Array.isArray(activeJob?.build_files)
+        ? activeJob.build_files as unknown as BuildFileProgress[]
+        : [];
+
+      const restoredTimeline = Array.isArray(activeJob?.build_timeline)
+        ? activeJob.build_timeline as unknown as string[]
+        : [];
+
+      buildFilesRef.current = restoredFiles;
+      buildTimelineRef.current = restoredTimeline;
+      setBuildFiles(restoredFiles);
+      setBuildTimeline(restoredTimeline);
+
+      const jobRunning = Boolean(
+        activeJob &&
+        ["queued", "running", "retrying"].includes(activeJob.status),
+      );
+
+      setProgressStage(activeJob?.current_stage || "Planning");
+      setActivityStartedAt(
+        activeJob ? Date.parse(activeJob.created_at) : undefined,
+      );
+      setActivityExplanation(undefined);
+      setIsBuilding(jobRunning);
+      setIsGeneratingApp(jobRunning);
+      setIsChatThinking(false);
+
+      partialBuildRef.current = null;
+      durableQueueAcceptedRef.current = Boolean(activeJob);
+
+      setMobileStudioTab(
+        activeJob || hasGeneratedAppSource(project.code)
+          ? "preview"
+          : "chat",
+      );
+
+      setViewedSavedProject({
+        project,
+        versions: projectVersions,
+        activeJob,
+      });
     } catch (error) {
+      openedSavedProjectRef.current = false;
+      pendingSavedProjectRef.current = null;
+
       toast({
         title: "Could not open project",
         description:
@@ -4477,7 +4551,7 @@ setViewedSavedProject({
       });
     }
   })();
-}}       onOpenSignIn={() => setAuthOpen(true)}
+}}      onOpenSignIn={() => setAuthOpen(true)}
                       
 onOpenProject={(p) => {
   if (!session?.user.id) {
