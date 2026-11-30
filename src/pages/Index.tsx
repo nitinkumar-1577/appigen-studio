@@ -6,6 +6,7 @@ import { PromptPanel } from "@/components/appigen/PromptPanel";
 import { PreviewPanel } from "@/components/appigen/PreviewPanel";
 import { DashboardPage } from "@/components/appigen/pages/DashboardPage";
 import { MyAppsPage } from "@/components/appigen/pages/MyAppsPage";
+import { SavedProjectPage } from "@/components/appigen/pages/SavedProjectPage";
 import { TemplatesPage } from "@/components/appigen/pages/TemplatesPage";
 import { ApiSettingsPage } from "@/components/appigen/pages/ApiSettingsPage";
 import { PricingPage } from "@/components/appigen/pages/PricingPage";
