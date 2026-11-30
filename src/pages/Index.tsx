@@ -4227,8 +4227,25 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
 
   void (async () => {
     try {
-      const project = await loadProject(p.id, session.user.id);
-      setViewedSavedProject(project);
+   const userId = session.user.id;
+
+const [project, projectVersions, latestJob] = await Promise.all([
+  loadProject(p.id, userId),
+  loadProjectVersions(p.id, userId),
+  loadLatestBuildJob(p.id, userId),
+]);
+
+const activeJob =
+  latestJob &&
+  ["paused", "queued", "running", "retrying"].includes(latestJob.status)
+    ? latestJob
+    : null;
+
+setViewedSavedProject({
+  project,
+  versions: projectVersions,
+  activeJob,
+});
     } catch (error) {
       toast({
         title: "Could not open project",
