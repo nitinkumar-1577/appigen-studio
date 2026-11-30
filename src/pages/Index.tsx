@@ -4375,6 +4375,50 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
     })();
   }}
 
+  onStopBuild={() => {
+    void (async () => {
+      const current = viewedSavedProject;
+      const userId = session?.user.id;
+      const jobId = current?.activeJob?.id;
+
+      if (!current || !userId || !jobId) return;
+
+      try {
+        const { data, error } = await supabase.rpc(
+          "cancel_appigen_build_job",
+          { p_job_id: jobId },
+        );
+
+        if (error) throw error;
+
+        const latestJob = await loadLatestBuildJob(
+          current.project.id,
+          userId,
+        );
+
+        setViewedSavedProject((previous) =>
+          previous?.project.id === current.project.id
+            ? { ...previous, activeJob: latestJob }
+            : previous,
+        );
+
+        toast({
+          title: data ? "Build stopped" : "Build already finished",
+          description: data
+            ? "This project's build was stopped."
+            : "There is no active build left to stop.",
+        });
+      } catch (error) {
+        toast({
+          title: "Could not stop build",
+          description:
+            error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        });
+      }
+    })();
+  }}
+
   onSubmitPrompt={(submitted) => {
     pendingSavedProjectRef.current = {
       project: viewedSavedProject.project,
