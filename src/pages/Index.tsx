@@ -3962,8 +3962,7 @@ workspaceActive={(view === "studio" && hasAppWorkspace) || Boolean(viewedSavedPr
       <ArrowLeft className="h-4 w-4" />
         Back to My Apps
     </button>
-    <h1 className="min-w-0 truncate font-display text-sm font-semibold text-foreground">
-      {projectTitle}
+<h1 className="min-w-0 -ml-1 truncate font-display text-base font-semibold text-foreground">      {projectTitle}
     </h1>
   </div>
 ) : view === "studio" ? (
