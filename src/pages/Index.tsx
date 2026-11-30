@@ -3985,8 +3985,7 @@ const showStudioWorkspace =
           
             </div>
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            {view === "studio" && hasStartedProject && (
-  <button
+{(view === "studio" || viewedSavedProject) && hasStartedProject && (  <button
     onClick={newProject}
 className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-primary px-2.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90"
   >
@@ -3994,8 +3993,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
     <span className="hidden sm:inline">New Project</span>
   </button>
 )}
-              {view === "studio" && lastCode && (
-                <button onClick={() => setGithubOpen(true)} className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-2.5 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:bg-secondary">
+{(view === "studio" || viewedSavedProject) && lastCode && (                <button onClick={() => setGithubOpen(true)} className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-2.5 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:bg-secondary">
                   <GithubIcon className="h-4 w-4" /><span className="hidden sm:inline">Connect to GitHub</span>
                 </button>
               )}
