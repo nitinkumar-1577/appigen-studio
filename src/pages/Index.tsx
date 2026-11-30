@@ -430,7 +430,9 @@ const restoreStudioWorkspaceSnapshot = () => {
 };
 
 const navigateView = (next: ViewKey) => {
-  
+    if (view === "apps" && viewedSavedProject) {
+    setViewedSavedProject(null);
+  }
   // Restore the previous Studio workspace when returning from a saved project.
   if (next === "studio" && studioWorkspaceSnapshotRef.current) {
     restoreStudioWorkspaceSnapshot();
