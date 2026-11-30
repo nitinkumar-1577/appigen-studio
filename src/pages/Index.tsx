@@ -665,31 +665,12 @@ writeProjectMemory(project.id, project.project_memory as ProjectMemory);
 
         if (remoteSnapshot === lastStudioSessionSerializedRef.current) return;
         if (studioSessionHydratingRef.current) return;
-        if (openedSavedProjectRef.current) return;
-        const isRemoteStudioReset =
-  !remote.project_id &&
-  remote.title === "Untitled Project" &&
-  !remote.prompt?.trim() &&
-  remoteMessages.length === 0;
-
-if (isRemoteStudioReset && projectId) {
-  lastStudioSessionSerializedRef.current = remoteSnapshot;
-  resetDeletedProject();
+       if (
+  lastStudioSessionSerializedRef.current !== null &&
+  localSnapshot !== lastStudioSessionSerializedRef.current
+) {
   return;
 }
-
-        const localSnapshot = JSON.stringify({
-          project_id: projectId,
-          title: currentTitleRef.current,
-          prompt: currentPromptRef.current,
-          messages: currentMessagesRef.current,
-        });
-
-        if (
-          lastStudioSessionSerializedRef.current !== null &&
-          localSnapshot !== lastStudioSessionSerializedRef.current
-        ) {
-          return;
         }
         try {
           if (remote.project_id) {
