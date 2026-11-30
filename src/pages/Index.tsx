@@ -4274,6 +4274,107 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
       }
     })();
   }}
+    
+  onRestoreVersion={(version) => {
+    void (async () => {
+      const current = viewedSavedProject;
+      const userId = session?.user.id;
+      if (!current || !userId || version.code === current.project.code) return;
+
+      try {
+        if (current.project.code?.trim()) {
+          await createProjectVersion({
+            projectId: current.project.id,
+            userId,
+            code: current.project.code,
+            prompt: current.project.prompt || "",
+          });
+        }
+
+        await persistProject({
+          projectId: current.project.id,
+          userId,
+          title: current.project.title,
+          prompt: version.prompt || current.project.prompt || "",
+          code: version.code,
+          messages: current.project.messages || [],
+          expectedUpdatedAt: current.project.updated_at,
+        });
+
+        const [savedProject, savedVersions] = await Promise.all([
+          loadProject(current.project.id, userId),
+          loadProjectVersions(current.project.id, userId),
+        ]);
+
+        setViewedSavedProject((previous) =>
+          previous?.project.id === savedProject.id
+            ? { ...previous, project: savedProject, versions: savedVersions }
+            : previous,
+        );
+
+        toast({ title: "Version restored", description: "Previous code has been restored safely." });
+      } catch (error) {
+        toast({
+          title: "Could not restore version",
+          description: error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        });
+      }
+    })();
+  }}
+  onDeleteVersion={(version) => {
+    void (async () => {
+      const current = viewedSavedProject;
+      const userId = session?.user.id;
+      if (!current || !userId) return;
+
+      try {
+        await deleteProjectVersion(version.id, userId);
+        const savedVersions = await loadProjectVersions(current.project.id, userId);
+
+        setViewedSavedProject((previous) =>
+          previous?.project.id === current.project.id
+            ? { ...previous, versions: savedVersions }
+            : previous,
+        );
+
+        toast({ title: "Version deleted" });
+      } catch (error) {
+        toast({
+          title: "Could not delete version",
+          description: error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        });
+      }
+    })();
+  }}
+  onClearVersions={() => {
+    void (async () => {
+      const current = viewedSavedProject;
+      const userId = session?.user.id;
+      if (!current || !userId) return;
+
+      try {
+        await clearProjectVersions(current.project.id, userId);
+        const savedVersions = await loadProjectVersions(current.project.id, userId);
+
+        setViewedSavedProject((previous) =>
+          previous?.project.id === current.project.id
+            ? { ...previous, versions: savedVersions }
+            : previous,
+        );
+
+        toast({ title: "Version history cleared" });
+      } catch (error) {
+        toast({
+          title: "Could not clear versions",
+          description: error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        });
+      }
+    })();
+  }}
+
   onSubmitPrompt={(submitted) => {
     pendingSavedProjectRef.current = {
       project: viewedSavedProject.project,
