@@ -22,6 +22,7 @@ interface MyAppsPageProps {
   onNavigate: (v: ViewKey) => void;
   onOpenSignIn: () => void;
   onOpenProject?: (p: ProjectRow) => void;
+  onViewProject?: (p: ProjectRow) => void;
 }
 const getCachedProjectRows = (userId: string): ProjectRow[] | null => {
   const memoryCache = projectRowsCache.get(userId);
@@ -59,7 +60,7 @@ const hueFromString = (s: string) => {
   return h;
 };
 
-export const MyAppsPage = ({ onNavigate, onOpenSignIn, onOpenProject }: MyAppsPageProps) => {
+export const MyAppsPage = ({ onNavigate, onOpenSignIn, onOpenProject, onViewProject }: MyAppsPageProps) => {
   const { user, session } = useApp();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
@@ -296,7 +297,7 @@ const handleRename = async (id: string) => {
                   className="glass group overflow-hidden rounded-xl shadow-soft transition-smooth hover:shadow-elevated hover:-translate-y-0.5"
                 >
                   <button
-  onClick={() => onOpenProject?.(a)}
+onClick={() => onViewProject?.(a)}
   className="relative block h-44 w-full overflow-hidden text-left"
   style={{
     background: `linear-gradient(135deg, hsl(${hue} 70% 30%), hsl(${(hue + 30) % 360} 80% 18%))`,
