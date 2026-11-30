@@ -1087,6 +1087,13 @@ const unsubscribeSession = subscribeToStudioSession(
   }, [authReady, session?.user.id, projectId]);
   useEffect(() => {
    if (!authReady || !user || !session?.user.id || !projectId || lastCode === null || durableQueueAcceptedRef.current) return;
+       const hasUnsyncedChanges =
+      projectTitle !== lastSyncedTitleRef.current ||
+      prompt !== lastSyncedPromptRef.current ||
+      lastCode !== lastSyncedCode ||
+      JSON.stringify(messages) !== lastSyncedMessagesRef.current;
+
+    if (!hasUnsyncedChanges) return;
     const timeout = window.setTimeout(() => {
       void persistProject({ projectId, userId: session.user.id, title: projectTitle, prompt, code: lastCode, messages, expectedUpdatedAt: projectUpdatedAt ?? undefined })
         .then(async (savedId) => {
