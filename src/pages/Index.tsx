@@ -4208,8 +4208,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
     />
   </div>
 )}
-           <div className={view === "apps" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-              <MyAppsPage
+<div className={view === "apps" && !viewedSavedProject ? "flex min-h-0 flex-1 flex-col" : "hidden"}>              <MyAppsPage
                 onNavigate={navigateView}
          onViewProject={(p) => {
   if (!session?.user.id) {
