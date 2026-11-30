@@ -3960,7 +3960,7 @@ workspaceActive={(view === "studio" && hasAppWorkspace) || Boolean(viewedSavedPr
       className="flex shrink-0 items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
     >
       <ArrowLeft className="h-4 w-4" />
-      Back
+        Back to My Apps
     </button>
     <h1 className="min-w-0 truncate font-display text-sm font-semibold text-foreground">
       {projectTitle}
