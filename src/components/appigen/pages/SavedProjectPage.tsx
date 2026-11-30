@@ -27,7 +27,7 @@ export const SavedProjectPage = ({
 
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{project.title}</h2>
-          <p className="text-xs text-muted-foreground">Saved project preview</p>
+     
         </div>
       </div>
 
