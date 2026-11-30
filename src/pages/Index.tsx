@@ -4242,60 +4242,6 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
             )}
             {view === "dashboard" && <DashboardPage userId={session?.user.id ?? null} onNavigate={navigateView} onOpenSignIn={() => setAuthOpen(true)} />}
 
-  onSaveCode={(newCode) => {
-    void (async () => {
-      const current = viewedSavedProject;
-      const userId = session?.user.id;
-
-      if (!current || !userId || newCode === current.project.code) return;
-
-      try {
-        // Save the previous code as a recoverable version first.
-        await createProjectVersion({
-          projectId: current.project.id,
-          userId,
-          code: current.project.code || "",
-          prompt: current.project.prompt || "",
-        });
-
-        // Update only this saved project, using its existing ID.
-        await persistProject({
-          projectId: current.project.id,
-          userId,
-          title: current.project.title,
-          prompt: current.project.prompt || "",
-          code: newCode,
-          messages: current.project.messages || [],
-          expectedUpdatedAt: current.project.updated_at,
-        });
-
-        const [savedProject, savedVersions] = await Promise.all([
-          loadProject(current.project.id, userId),
-          loadProjectVersions(current.project.id, userId),
-        ]);
-
-        setViewedSavedProject((previous) =>
-          previous?.project.id === savedProject.id
-            ? { ...previous, project: savedProject, versions: savedVersions }
-            : previous,
-        );
-
-        toast({
-          title: "Project saved",
-          description: "Your changes and previous version are محفوظ.",
-        });
-      } catch (error) {
-        toast({
-          title: "Could not save project",
-          description:
-            error instanceof Error
-              ? error.message
-              : "Please refresh the project and try again.",
-          variant: "destructive",
-        });
-      }
-    })();
-  }}
     
   onRestoreVersion={(version) => {
     void (async () => {
