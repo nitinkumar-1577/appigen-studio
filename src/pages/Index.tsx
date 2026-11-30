@@ -3989,8 +3989,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
           </header>
 
           <main className="relative z-0 flex flex-1 flex-col overflow-hidden">
-            {view === "studio" && (
-              <>
+{showStudioWorkspace && (              <>
                 {/* Mobile tab switcher */}
        {showPreview && !isDesktopLayout && <div className="flex shrink-0 items-center gap-1 border-b border-border/60 bg-background/60 p-1.5">
                   <button
