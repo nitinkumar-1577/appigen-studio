@@ -54,7 +54,7 @@ export const SavedProjectPage = ({
 }: SavedProjectPageProps) => {
   const [draftPrompt, setDraftPrompt] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>(project.messages);
-
+const [activityPreviewCode, setActivityPreviewCode] = useState<string | null>(null);
   useEffect(() => {
     setDraftPrompt("");
     setMessages(project.messages);
@@ -85,10 +85,9 @@ export const SavedProjectPage = ({
       : null;
 
     if (activityCode) {
-      onSaveCode?.(activityCode);
+      setActivityPreviewCode(activityCode);
     }
   };
-
   const restoreActivity = (versionId: string) => {
     const version = versions.find((item) => item.id === versionId);
     if (version) onRestoreVersion?.(version);
@@ -148,9 +147,9 @@ export const SavedProjectPage = ({
         <section className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[60%]">
           <PreviewPanel
             isBuilding={isBuilding}
-            doc={buildDocFromPrompt(project.prompt, workingCode)}
-            code={code}
-            workingCode={workingCode}
+        doc={buildDocFromPrompt(project.prompt, activityPreviewCode ?? workingCode)}
+code={activityPreviewCode ?? code}
+workingCode={activityPreviewCode ?? workingCode}         
             versions={versions}
             onRestoreVersion={(version) => onRestoreVersion?.(version)}
             onDeleteVersion={(version) => onDeleteVersion?.(version)}
