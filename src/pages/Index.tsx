@@ -184,6 +184,7 @@ const Index = () => {
   const [doc, setDoc] = useState<string>(() => buildDocFromPrompt(initialState.prompt));
   const [view, setView] = useState<ViewKey>("studio");
 const [viewedSavedProject, setViewedSavedProject] = useState<{
+  const [savedProjectPromptPending, setSavedProjectPromptPending] = useState<string | null>(null);
   project: StoredProject;
   versions: LocalProjectVersion[];
   activeJob: DurableBuildJob | null;
@@ -3435,7 +3436,13 @@ setIsBuilding(false);
       }
     }
   };
+useEffect(() => {
+  if (!savedProjectPromptPending) return;
+  if (prompt.trim() !== savedProjectPromptPending) return;
 
+  setSavedProjectPromptPending(null);
+  void handleBuild();
+}, [savedProjectPromptPending, prompt]);
   useEffect(() => {
     if (!resumePendingProjectBuild) return;
 
@@ -4207,10 +4214,23 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
             {view === "dashboard" && <DashboardPage userId={session?.user.id ?? null} onNavigate={navigateView} onOpenSignIn={() => setAuthOpen(true)} />}
             {viewedSavedProject && view === "apps" && (
   <div className="flex min-h-0 flex-1 flex-col">
-    <SavedProjectPage
-project={viewedSavedProject.project}
-      onBack={() => setViewedSavedProject(null)}
-    />
+  <SavedProjectPage
+  project={viewedSavedProject.project}
+  versions={viewedSavedProject.versions}
+  activeJob={viewedSavedProject.activeJob}
+  onBack={() => setViewedSavedProject(null)}
+  onSubmitPrompt={(submitted) => {
+    pendingSavedProjectRef.current = {
+      project: viewedSavedProject.project,
+      versions: viewedSavedProject.versions,
+      activeJob: viewedSavedProject.activeJob,
+    };
+
+    setPrompt(submitted);
+    setSavedProjectPromptPending(submitted);
+    setViewedSavedProject(null);
+  }}
+/>
   </div>
 )}
 <div className={view === "apps" && !viewedSavedProject ? "flex min-h-0 flex-1 flex-col" : "hidden"}>              <MyAppsPage
