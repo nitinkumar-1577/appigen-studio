@@ -54,11 +54,15 @@ export const SavedProjectPage = ({
 }: SavedProjectPageProps) => {
   const [draftPrompt, setDraftPrompt] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>(project.messages);
+  const [chatPanelCollapsed, setChatPanelCollapsed] = useState(false);
 const [activityPreviewCode, setActivityPreviewCode] = useState<string | null>(null);
   useEffect(() => {
     setDraftPrompt("");
     setMessages(project.messages);
   }, [project.id, project.updated_at]);
+  useEffect(() => {
+    setChatPanelCollapsed(false);
+  }, [project.id]);
 
   const isBuilding = Boolean(
     activeJob &&
@@ -113,6 +117,7 @@ const [activityPreviewCode, setActivityPreviewCode] = useState<string | null>(nu
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        {!chatPanelCollapsed && (
         <section className="flex min-h-0 min-w-0 flex-1 flex-col border-b border-border/60 lg:w-[40%] lg:flex-none lg:border-b-0 lg:border-r">
           <PromptPanel
             prompt={draftPrompt}
@@ -143,8 +148,9 @@ const [activityPreviewCode, setActivityPreviewCode] = useState<string | null>(nu
             }}
           />
         </section>
+        )}
 
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[60%]">
+        <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${chatPanelCollapsed ? "lg:w-full" : "lg:w-[60%]"}`}>
           <PreviewPanel
             isBuilding={isBuilding}
         doc={buildDocFromPrompt(project.prompt, activityPreviewCode ?? workingCode)}
@@ -158,6 +164,9 @@ workingCode={activityPreviewCode ?? workingCode}
             fixing={false}
             onPreviewRuntime={onPreviewRuntime}
             onCodeChange={(newCode) => onSaveCode?.(newCode)}
+            onDownload={onDownload}
+            onToggleChatPanel={() => setChatPanelCollapsed((collapsed) => !collapsed)}
+            chatPanelCollapsed={chatPanelCollapsed}
           />
         </section>
       </div>

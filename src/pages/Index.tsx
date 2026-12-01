@@ -275,6 +275,7 @@ const [sidebarPinned, setSidebarPinned] = useState(true);
 const [sidebarHidden, setSidebarHidden] = useState(false);
 const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
 const [splitRatio, setSplitRatio] = useState(readSplitRatio);
+const [chatPanelCollapsed, setChatPanelCollapsed] = useState(false);
 const splitGroupRef = useRef<ImperativePanelGroupHandle>(null);
 const lastSplitRatioRef = useRef(splitRatio);
 const dragStartLayoutRef = useRef<number[]>([]);
@@ -4196,6 +4197,24 @@ if (latestJob) {
   const handleSplitLayout = (layout: number[]) => {
     const [chat, preview] = layout;
     if (chat > 6 && preview > 6) persistSplitRatio(chat);
+    setChatPanelCollapsed(chat <= 0.5);
+  };
+
+  const toggleStudioChatPanel = () => {
+    const group = splitGroupRef.current;
+    if (!group) return;
+
+    const [chatSize] = group.getLayout();
+    if (chatSize <= 0.5) {
+      const restoredChatSize = lastSplitRatioRef.current;
+      group.setLayout([restoredChatSize, 100 - restoredChatSize]);
+      setChatPanelCollapsed(false);
+      return;
+    }
+
+    persistSplitRatio(chatSize);
+    group.setLayout([0, 100]);
+    setChatPanelCollapsed(true);
   };
 
   const handleSplitDragging = (dragging: boolean) => {
@@ -4573,7 +4592,7 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                     <>
 {isDesktopLayout ? (
   <ResizablePanelGroup ref={splitGroupRef} direction="horizontal" className="flex min-h-0 flex-1" onLayout={handleSplitLayout}>
-                        <ResizablePanel id="studio-chat" order={1} defaultSize={splitRatio} minSize={0} collapsedSize={0} collapsible className="min-w-0">
+                        <ResizablePanel id="studio-chat" order={1} defaultSize={splitRatio} minSize={0} collapsedSize={0} collapsible className="min-w-0 overflow-hidden">
                           <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-r border-border/60">
                             <PromptPanel
                               prompt={prompt}
@@ -4602,7 +4621,18 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                             />
                           </section>
                         </ResizablePanel>
-                        <ResizableHandle withHandle onDragging={handleSplitDragging} className="w-1.5 bg-border/70 transition-colors hover:bg-primary/50" />
+                        <ResizableHandle
+                          withHandle
+                          onDragging={handleSplitDragging}
+                          aria-hidden={chatPanelCollapsed}
+                          tabIndex={chatPanelCollapsed ? -1 : undefined}
+                          className={cn(
+                            "transition-colors hover:bg-primary/50",
+                            chatPanelCollapsed
+                              ? "pointer-events-none w-0 opacity-0"
+                              : "w-1.5 bg-border/70",
+                          )}
+                        />
                         <ResizablePanel id="studio-preview" order={2} defaultSize={100 - splitRatio} minSize={0} collapsedSize={0} collapsible className="min-w-0">
                           <section className="flex h-full min-h-0 min-w-0 flex-1">
                             <PreviewPanel
@@ -4619,6 +4649,9 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                               fixing={manualFixing}
                               onPreviewRuntime={handlePreviewRuntime}
                               onThumbnailCapture={handleThumbnailCapture}
+                              onDownload={handleDownload}
+                              onToggleChatPanel={toggleStudioChatPanel}
+                              chatPanelCollapsed={chatPanelCollapsed}
                               onCodeChange={(newCode) => {
                                 lastReportedRef.current = "";
                                 isRepairingRef.current = false;
@@ -4696,6 +4729,9 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                             fixing={manualFixing}
                             onPreviewRuntime={handlePreviewRuntime}
                             onThumbnailCapture={handleThumbnailCapture}
+                            onDownload={handleDownload}
+                            onToggleChatPanel={() => setMobileStudioTab("chat")}
+                            chatPanelCollapsed={mobileStudioTab === "preview"}
                             onCodeChange={(newCode) => {
                               lastReportedRef.current = "";
                               isRepairingRef.current = false;

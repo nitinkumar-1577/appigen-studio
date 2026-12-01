@@ -8,6 +8,7 @@ import {
   Maximize2,
   ExternalLink,
   PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Folder,
   FolderOpen,
@@ -47,6 +48,7 @@ interface PreviewPanelProps {
   onThumbnailCapture?: (thumbnail: string) => void;
   onDownload?: () => void;
   onToggleChatPanel?: () => void;
+  chatPanelCollapsed?: boolean;
 }
 
 type Tab = "preview" | "code" | "versions";
@@ -226,6 +228,7 @@ export const PreviewPanel = ({
   onThumbnailCapture,
   onDownload,
   onToggleChatPanel,
+  chatPanelCollapsed = false,
 }: PreviewPanelProps) => {
   const [tab, setTab] = useState<Tab>("preview");
 
@@ -521,7 +524,7 @@ const previewKey = useMemo(
 
         {/* Compact Preview Toolbar */}
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 bg-surface/60 px-2.5 sm:px-3">
-          <div className="flex items-center rounded-lg border border-border/60 bg-background/40 p-0.5">
+          <div className="flex items-center gap-1 rounded-lg border border-border/60 bg-background/40 p-0.5">
             {(
               [
                 {
@@ -589,7 +592,7 @@ label: `Versions (${versions.length})`,
             : "Loading preview"}
   </span>
 </div>
-          <div className="ml-auto flex min-w-0 items-center gap-1">
+          <div className="ml-auto flex min-w-0 items-center gap-2">
             {tab === "code" && (
               <button
                 type="button"
@@ -613,10 +616,14 @@ label: `Versions (${versions.length})`,
               onClick={onToggleChatPanel}
               disabled={!onToggleChatPanel}
               className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-smooth hover:bg-secondary hover:text-foreground disabled:opacity-40"
-              title="Show or hide chat panel"
+              title={chatPanelCollapsed ? "Show chat panel" : "Hide chat panel"}
               aria-label="Show or hide chat panel"
             >
-              <PanelLeftClose className="h-3.5 w-3.5" />
+              {chatPanelCollapsed ? (
+                <PanelLeftOpen className="h-3.5 w-3.5" />
+              ) : (
+                <PanelLeftClose className="h-3.5 w-3.5" />
+              )}
             </button>
 
             {tab === "preview" && (
@@ -719,7 +726,7 @@ label: `Versions (${versions.length})`,
                         title="AppiGen Sandbox Preview"
                         srcDoc={doc}
                         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
-                        className="h-full w-full rounded-lg border-0 bg-background"
+                        className="absolute inset-0 h-full w-full rounded-lg border-0 bg-background"
                       />
 
                       {(isBuilding || (!previewReady && code)) && (

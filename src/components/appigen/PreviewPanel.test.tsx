@@ -57,6 +57,50 @@ describe("PreviewPanel", () => {
     expect(screen.queryByRole("button", { name: /History/i })).not.toBeInTheDocument();
   });
 
+  it("enables the chat-panel control and invokes its toggle callback", () => {
+    const onToggleChatPanel = vi.fn();
+    render(
+      <PreviewPanel
+        isBuilding={false}
+        doc=""
+        code="export default function App(){ return <main>Hi</main>; }"
+        versions={[]}
+        onRestoreVersion={vi.fn()}
+        onDeleteVersion={vi.fn()}
+        onClearVersions={vi.fn()}
+        onManualFix={vi.fn()}
+        fixing={false}
+        onToggleChatPanel={onToggleChatPanel}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Show or hide chat panel" }));
+
+    expect(onToggleChatPanel).toHaveBeenCalledOnce();
+  });
+
+  it("enables ZIP download when a download handler is provided", () => {
+    const onDownload = vi.fn();
+    render(
+      <PreviewPanel
+        isBuilding={false}
+        doc=""
+        code="export default function App(){ return <main>Hi</main>; }"
+        versions={[]}
+        onRestoreVersion={vi.fn()}
+        onDeleteVersion={vi.fn()}
+        onClearVersions={vi.fn()}
+        onManualFix={vi.fn()}
+        fixing={false}
+        onDownload={onDownload}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Download project ZIP" }));
+
+    expect(onDownload).toHaveBeenCalledOnce();
+  });
+
   it("shows generated app layers, including the app stylesheet, in Code view", () => {
     const code = `// FILE: src/App.tsx
 import "./styles.css";
@@ -194,7 +238,7 @@ main { color: red; }`;
     expect(screen.queryByRole("button", { name: "Desktop" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Tablet" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mobile" })).not.toBeInTheDocument();
-    expect(screen.getByTitle("AppiGen Sandbox Preview")).toHaveClass("h-full", "w-full");
+    expect(screen.getByTitle("AppiGen Sandbox Preview")).toHaveClass("absolute", "inset-0", "h-full", "w-full");
     expect(screen.getAllByTitle("Reload preview")).toHaveLength(1);
   });
   it("remounts preview when document changes beyond the first 96 characters", () => {
