@@ -1,5 +1,4 @@
 
-import html2canvas from "html2canvas";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Code2,
@@ -340,35 +339,25 @@ if (event.source !== iframeRef.current?.contentWindow) {
           thumbnailCapturedRef.current = true;
 
           window.setTimeout(() => {
-            const previewBody =
-              iframeRef.current?.contentDocument?.body;
-
-            if (!previewBody) {
+            const previewWindow = iframeRef.current?.contentWindow;
+            if (!previewWindow) {
               thumbnailCapturedRef.current = false;
               return;
             }
-
-            html2canvas(previewBody, {
-              useCORS: true,
-              backgroundColor: "#ffffff",
-              scale: 0.5,
-              logging: false,
-            })
-              .then((canvas) => {
-                onThumbnailCapture(
-                  canvas.toDataURL("image/jpeg", 0.75),
-                );
-              })
-              .catch((error) => {
-                thumbnailCapturedRef.current = false;
-
-                console.warn(
-                  "Preview thumbnail capture failed:",
-                  error,
-                );
-              });
+            previewWindow.postMessage(
+              { __appigenCmd: "capture-thumbnail" },
+              "*",
+            );
           }, 700);
         }
+      } else if (kind === "thumbnail" && typeof data.dataUrl === "string") {
+        onThumbnailCapture?.(data.dataUrl);
+      } else if (kind === "thumbnail-error") {
+        thumbnailCapturedRef.current = false;
+        console.warn(
+          "Preview thumbnail capture failed:",
+          typeof data.message === "string" ? data.message : "Unknown error",
+        );
       } else if (
         [
           "error",
@@ -729,7 +718,7 @@ label: `Versions (${versions.length})`,
                         key={previewKey}
                         title="AppiGen Sandbox Preview"
                         srcDoc={doc}
-                        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-same-origin allow-downloads"
+                        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
                         className="h-full w-full rounded-lg border-0 bg-background"
                       />
 

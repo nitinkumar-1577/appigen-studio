@@ -12,6 +12,13 @@ import {
   type LocalProjectVersion,
 } from "./projectStorage";
 import { normalizeProjectMemory, type ProjectMemory } from "./projectMemory";
+import {
+  mergeProjectMessages,
+  ProjectRevisionConflictError,
+  ProjectUnavailableError,
+  reconcileProjectWrite,
+  serializeProjectWrite,
+} from "./projectWriteCoordinator";
 
 export interface StoredProject {
   id: string;
@@ -284,19 +291,30 @@ export const saveProjectMemory = async (
     projectId,
     projectId,
   );
-  const { data, error } = await supabase
-    .from("projects")
-    .update({ project_memory: toJson(normalizedMemory) })
-    .eq("id", projectId)
-    .eq("user_id", userId)
-    .is("deleted_at", null)
-    .select("id")
-    .maybeSingle();
-
-  if (error) throw error;
-  if (!data) {
-    throw new Error("This project could not be found in your workspace.");
-  }
+  await updateActiveProjectRow(projectId, userId, (current) => {
+    const storedMemory =
+      typeof current.project_memory === "object" &&
+      current.project_memory !== null &&
+      !Array.isArray(current.project_memory)
+        ? current.project_memory
+        : null;
+    const currentMemory = normalizeProjectMemory(
+      current.project_memory,
+      projectId,
+      projectId,
+    );
+    const currentMemoryHasTimestamp =
+      typeof storedMemory?.updatedAt === "number" &&
+      Number.isFinite(storedMemory.updatedAt);
+    if (
+      JSON.stringify(currentMemory) !== JSON.stringify(normalizedMemory) &&
+      currentMemoryHasTimestamp &&
+      currentMemory.updatedAt >= normalizedMemory.updatedAt
+    ) {
+      throw new ProjectRevisionConflictError();
+    }
+    return { project_memory: toJson(normalizedMemory) };
+  });
 };
 
 export const loadMostRecentProject = async (userId: string): Promise<StoredProject | null> => {
@@ -400,17 +418,74 @@ export const loadAccountConversationArchive = async (
   });
 
 };
-export const renameProject = async (projectId: string, userId: string, title: string): Promise<void> => {
-  const { data, error } = await supabase
-    .from("projects")
-    .update({ title })
-    .eq("id", projectId)
-    .eq("user_id", userId)
-    .is("deleted_at", null)
-    .select("id")
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new Error("This project could not be found in your workspace.");
+type ActiveProjectRow = {
+  id: string;
+  title: string;
+  updated_at: string;
+  deleted_at: string | null;
+  project_memory: Json;
+};
+
+const updateActiveProjectRow = async (
+  projectId: string,
+  userId: string,
+  getChanges: (current: ActiveProjectRow) => Record<string, unknown> | null,
+): Promise<void> =>
+  serializeProjectWrite(projectId, async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const currentResult = await supabase
+        .from("projects")
+        .select("id, title, updated_at, deleted_at, project_memory")
+        .eq("id", projectId)
+        .eq("user_id", userId)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (currentResult.error) throw currentResult.error;
+      const current = currentResult.data as ActiveProjectRow | null;
+      if (!current) {
+        const lookup = await supabase
+          .from("projects")
+          .select("id, deleted_at")
+          .eq("id", projectId)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (lookup.error) throw lookup.error;
+        throw new ProjectUnavailableError(
+          lookup.data?.deleted_at ? "deleted" : "not-found",
+        );
+      }
+
+      const changes = getChanges(current);
+      if (!changes) return;
+      const currentUpdatedAt = Date.parse(current.updated_at);
+      const updatedAt = new Date(
+        Number.isFinite(currentUpdatedAt)
+          ? Math.max(Date.now(), currentUpdatedAt + 1)
+          : Date.now(),
+      ).toISOString();
+      const updated = await supabase
+        .from("projects")
+        .update({ ...changes, updated_at: updatedAt })
+        .eq("id", projectId)
+        .eq("user_id", userId)
+        .is("deleted_at", null)
+        .eq("updated_at", current.updated_at)
+        .select("id")
+        .maybeSingle();
+      if (updated.error) throw updated.error;
+      if (updated.data) return;
+      if (attempt === 1) throw new ProjectRevisionConflictError();
+    }
+  });
+
+export const renameProject = async (
+  projectId: string,
+  userId: string,
+  title: string,
+): Promise<void> => {
+  await updateActiveProjectRow(projectId, userId, (current) =>
+    current.title === title ? null : { title },
+  );
 };
 
 export const persistProject = async (input: {
@@ -422,120 +497,222 @@ export const persistProject = async (input: {
   code: string;
   messages: ChatMessage[];
   expectedUpdatedAt?: string;
+  baseTitle?: string;
+  basePrompt?: string;
+  baseCode?: string;
+  conversationOnly?: boolean;
 }): Promise<string> => {
   const targetId = input.projectId ?? input.createId ?? crypto.randomUUID();
-  const values = {
-    title: input.title,
-    prompt: input.prompt,
-    code: input.code,
-    files: toJson(extractProjectFiles(input.code)),
-    messages: toJson(input.messages),
-  };
-  try {
-    let data: { id: string } | null = null;
-    let error: Error | null = null;
-    if (input.projectId) {
-      let existingQuery = supabase.from("projects")
-        .select("id, updated_at, deleted_at")
-        .eq("id", targetId)
-        .eq("user_id", input.userId)
-        .is("deleted_at", null);
-      if (input.expectedUpdatedAt) existingQuery = existingQuery.eq("updated_at", input.expectedUpdatedAt);
-      const result = await existingQuery.maybeSingle();
-      if (result.error) throw result.error;
-      if (!result.data) {
-        const latest = await supabase.from("projects")
-          .select("id, title, prompt, code, messages, deleted_at")
-          .eq("id", targetId)
-          .eq("user_id", input.userId)
-          .is("deleted_at", null)
-          .maybeSingle();
-        if (latest.error) throw latest.error;
-        const latestData = latest.data as {
-          id: string;
-          title: string;
-          prompt: string;
-          code: string;
-          messages: Json;
-          deleted_at: string | null;
-        } | null;
-        const sameContent = latestData &&
-          latestData.title === values.title &&
-          latestData.prompt === values.prompt &&
-          latestData.code === values.code &&
-          JSON.stringify(latestData.messages) === JSON.stringify(values.messages);
-        if (sameContent) return targetId;
-        throw new Error("This project changed or was deleted in another session. Refresh before saving.");
-      }
-      let updateQuery = supabase.from("projects")
-        .update(values)
-        .eq("id", targetId)
-        .eq("user_id", input.userId)
-        .is("deleted_at", null);
-      if (input.expectedUpdatedAt) updateQuery = updateQuery.eq("updated_at", input.expectedUpdatedAt);
-      const updated = await updateQuery.select("id").maybeSingle();
-      data = updated.data;
-      error = updated.error;
-      if (!data && !error) throw new Error("This project changed or was deleted in another session. Refresh before saving.");
-    } else {
-      const inserted = await supabase.from("projects")
-        .insert({ ...values, id: targetId, user_id: input.userId, deleted_at: null })
-        .select("id")
-        .single();
-      data = inserted.data;
-      error = inserted.error;
-      if (error && input.createId) {
-        const existing = await supabase.from("projects")
-          .select("id, title, prompt, code, messages, deleted_at")
-          .eq("id", targetId)
-          .eq("user_id", input.userId)
-          .is("deleted_at", null)
-          .maybeSingle();
-        if (existing.error) throw existing.error;
-        const existingData = existing.data as {
-          id: string;
-          title: string;
-          prompt: string;
-          code: string;
-          messages: Json;
-          deleted_at: string | null;
-        } | null;
-        const sameContent = existingData &&
-          existingData.title === values.title &&
-          existingData.prompt === values.prompt &&
-          existingData.code === values.code &&
-          JSON.stringify(existingData.messages) === JSON.stringify(values.messages);
-        if (sameContent) {
-          data = { id: targetId };
-          error = null;
+  return serializeProjectWrite(targetId, async () => {
+    try {
+      if (!input.projectId) {
+        const values = {
+          title: input.title,
+          prompt: input.prompt,
+          code: input.code,
+          files: toJson(extractProjectFiles(input.code)),
+          messages: toJson(input.messages),
+        };
+        const inserted = await supabase
+          .from("projects")
+          .insert({
+            ...values,
+            id: targetId,
+            user_id: input.userId,
+            deleted_at: null,
+          })
+          .select("id")
+          .single();
+        if (inserted.error) {
+          if (input.createId) {
+            const existing = await supabase
+              .from("projects")
+              .select("id, title, prompt, code, messages, deleted_at")
+              .eq("id", targetId)
+              .eq("user_id", input.userId)
+              .is("deleted_at", null)
+              .maybeSingle();
+            if (existing.error) throw existing.error;
+            const data = existing.data as {
+              id: string;
+              title: string;
+              prompt: string;
+              code: string;
+              messages: Json;
+              deleted_at: string | null;
+            } | null;
+            if (
+              data?.title === values.title &&
+              data.prompt === values.prompt &&
+              data.code === values.code &&
+              JSON.stringify(data.messages) === JSON.stringify(values.messages)
+            ) {
+              return targetId;
+            }
+          }
+          throw inserted.error;
         }
+
+        const pendingDraft = readProjectDraft();
+        if (
+          pendingDraft?.ownerId === input.userId &&
+          pendingDraft.projectId === targetId &&
+          pendingDraft.code === input.code &&
+          pendingDraft.prompt === input.prompt &&
+          JSON.stringify(pendingDraft.messages) === JSON.stringify(input.messages)
+        ) {
+          discardProjectDraft();
+        }
+        return inserted.data.id;
       }
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = await supabase
+          .from("projects")
+          .select("id, updated_at, deleted_at, title, prompt, code, messages")
+          .eq("id", targetId)
+          .eq("user_id", input.userId)
+          .is("deleted_at", null)
+          .maybeSingle();
+        if (result.error) throw result.error;
+
+        if (!result.data) {
+          const lookup = await supabase
+            .from("projects")
+            .select("id, title, prompt, code, messages, deleted_at")
+            .eq("id", targetId)
+            .eq("user_id", input.userId)
+            .maybeSingle();
+          if (lookup.error) throw lookup.error;
+          if (lookup.data && !lookup.data.deleted_at) {
+            const reconciled = input.conversationOnly
+              ? {
+                  ...lookup.data,
+                  messages: mergeProjectMessages(
+                    lookup.data.messages,
+                    input.messages,
+                  ),
+                }
+              : reconcileProjectWrite({
+                  current: lookup.data,
+                  incoming: input,
+                  baseTitle: input.baseTitle,
+                  basePrompt: input.basePrompt,
+                  baseCode: input.baseCode,
+                });
+            if (
+              reconciled.title === lookup.data.title &&
+              reconciled.prompt === lookup.data.prompt &&
+              reconciled.code === lookup.data.code &&
+              JSON.stringify(reconciled.messages) ===
+                JSON.stringify(lookup.data.messages)
+            ) {
+              return targetId;
+            }
+            if (attempt === 0) continue;
+          } else {
+            throw new ProjectUnavailableError(
+              lookup.data?.deleted_at ? "deleted" : "not-found",
+            );
+          }
+        }
+
+        const current = result.data;
+        const reconciled = input.conversationOnly
+          ? {
+              title: current.title,
+              prompt: current.prompt,
+              code: current.code,
+              messages: mergeProjectMessages(
+                current.messages,
+                input.messages,
+              ),
+            }
+          : reconcileProjectWrite({
+              current: {
+                title: current.title,
+                prompt: current.prompt,
+                code: current.code,
+                messages: current.messages,
+              },
+              incoming: input,
+              baseTitle:
+                input.baseTitle ??
+                (input.expectedUpdatedAt === current.updated_at
+                  ? current.title
+                  : undefined),
+              basePrompt:
+                input.basePrompt ??
+                (input.expectedUpdatedAt === current.updated_at
+                  ? current.prompt
+                  : undefined),
+              baseCode:
+                input.baseCode ??
+                (input.expectedUpdatedAt === current.updated_at
+                  ? current.code
+                  : undefined),
+            });
+        const currentUpdatedAt = Date.parse(current.updated_at);
+        const nextUpdatedAt = new Date(
+          Number.isFinite(currentUpdatedAt)
+            ? Math.max(Date.now(), currentUpdatedAt + 1)
+            : Date.now(),
+        ).toISOString();
+        const updateValues = input.conversationOnly
+          ? {
+              messages: toJson(reconciled.messages),
+              updated_at: nextUpdatedAt,
+            }
+          : {
+              ...reconciled,
+              files: toJson(extractProjectFiles(reconciled.code)),
+              messages: toJson(reconciled.messages),
+              updated_at: nextUpdatedAt,
+            };
+        const updated = await supabase
+          .from("projects")
+          .update(updateValues)
+          .eq("id", targetId)
+          .eq("user_id", input.userId)
+          .is("deleted_at", null)
+          .eq("updated_at", current.updated_at)
+          .select("id, updated_at")
+          .maybeSingle();
+
+        if (updated.error) throw updated.error;
+        if (updated.data) {
+          const pendingDraft = readProjectDraft();
+          if (
+            pendingDraft?.ownerId === input.userId &&
+            pendingDraft.projectId === targetId &&
+            pendingDraft.code === reconciled.code &&
+            pendingDraft.prompt === reconciled.prompt &&
+            JSON.stringify(pendingDraft.messages) ===
+              JSON.stringify(reconciled.messages)
+          ) {
+            discardProjectDraft();
+          }
+          return targetId;
+        }
+
+        if (attempt === 1) throw new ProjectRevisionConflictError();
+      }
+
+      throw new ProjectRevisionConflictError();
+    } catch (error) {
+      writeProjectDraft({
+        projectId: targetId,
+        ownerId: input.userId,
+        title: input.title,
+        prompt: input.prompt,
+        code: input.code,
+        messages: input.messages,
+        versions: readLocalVersionsForProject(targetId),
+        updatedAt: Date.now(),
+      });
+      throw error;
     }
-    if (error) throw error;
-    const pendingDraft = readProjectDraft();
-    if (
-      pendingDraft?.ownerId === input.userId &&
-      pendingDraft.projectId === targetId &&
-      pendingDraft.code === input.code &&
-      pendingDraft.prompt === input.prompt &&
-      JSON.stringify(pendingDraft.messages) === JSON.stringify(input.messages)
-    ) {
-      discardProjectDraft();
-    }
-    return data?.id ?? targetId;
-  } catch (error) {
-    writeProjectDraft({
-      projectId: targetId,
-      ownerId: input.userId,
-      title: input.title,
-      prompt: input.prompt,
-      code: input.code,
-      messages: input.messages,
-      versions: readLocalVersionsForProject(targetId),
-      updatedAt: Date.now(),
-    });
-    throw error;
-  }
+  });
 };
 
 export const persistActivity = async (userId: string, entry: ActivityEntry): Promise<void> => {
@@ -571,13 +748,12 @@ export const loadProjectActivity = async (userId: string): Promise<ActivityEntry
   }));
 };
 
-export const persistProjectThumbnail = async (projectId: string, userId: string, thumbnail: string): Promise<void> => {
-  const { error } = await supabase.from("projects")
-    .update({ thumbnail })
-    .eq("id", projectId)
-    .eq("user_id", userId)
-    .is("deleted_at", null);
-  if (error) throw error;
+export const persistProjectThumbnail = async (
+  projectId: string,
+  userId: string,
+  thumbnail: string,
+): Promise<void> => {
+  await updateActiveProjectRow(projectId, userId, () => ({ thumbnail }));
 };
 
 export const loadProjectVersions = async (projectId: string, userId: string): Promise<LocalProjectVersion[]> => {
@@ -646,16 +822,9 @@ export const clearProjectVersions = async (projectId: string, userId: string) =>
 };
 
 export const deleteProject = async (projectId: string, userId: string) => {
-  const { data, error } = await supabase
-    .from("projects")
-    .update({ deleted_at: new Date().toISOString() })
-    .eq("id", projectId)
-    .eq("user_id", userId)
-    .is("deleted_at", null)
-    .select("id")
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new Error("This project was already deleted or is no longer available.");
+  await updateActiveProjectRow(projectId, userId, () => ({
+    deleted_at: new Date().toISOString(),
+  }));
 };
 
 export const softDeleteProject = deleteProject;

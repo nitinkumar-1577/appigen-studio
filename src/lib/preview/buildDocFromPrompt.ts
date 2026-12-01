@@ -188,6 +188,22 @@ export function buildDocFromPrompt(prompt: string, code?: string) {
     var d = e.data || {};
     if(d && d.__appigenCmd === 'inspect') setInspect(!!d.enabled);
     if(d && d.__appigenCmd === 'clear-selection'){ if(selectedEl) clearOutline(selectedEl); selectedEl = null; }
+    if(d && d.__appigenCmd === 'capture-thumbnail'){
+      function renderThumbnail(){
+        window.html2canvas(document.body, { useCORS: true, backgroundColor: '#ffffff', scale: 0.5, logging: false })
+          .then(function(canvas){ post({ kind: 'thumbnail', dataUrl: canvas.toDataURL('image/jpeg', 0.75) }); })
+          .catch(function(error){ post({ kind: 'thumbnail-error', message: error && error.message || 'Thumbnail capture failed.' }); });
+      }
+      if(typeof window.html2canvas === 'function'){
+        renderThumbnail();
+      } else {
+        var renderer = document.createElement('script');
+        renderer.src = 'https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js';
+        renderer.onload = renderThumbnail;
+        renderer.onerror = function(){ post({ kind: 'thumbnail-error', message: 'Thumbnail renderer could not be loaded.' }); };
+        document.head.appendChild(renderer);
+      }
+    }
   });
 })();
 `;

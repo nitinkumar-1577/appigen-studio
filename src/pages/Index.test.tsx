@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, requiresClarification, resolveProjectTitle, resolveSplitDrop, shouldAutoHideSidebar } from "./Index";
+import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, requiresClarification, resolveProjectTitle, resolveSplitDrop, shouldAutoHideSidebar, shouldShowSavedProjectBackButton } from "./Index";
 import { hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
 import { shouldAppendPromptToActiveBuild } from "@/lib/projects/buildWorkflow";
 
@@ -138,6 +138,14 @@ describe("sidebar auto-hide rules", () => {
   it("collapses the sidebar only when a real build or edit starts", () => {
     expect(shouldAutoHideSidebar(true, false)).toBe(true);
     expect(shouldAutoHideSidebar(true, true)).toBe(false);
+  });
+});
+
+describe("saved project navigation", () => {
+  it("shows the return button only while viewing the saved project in My Apps", () => {
+    expect(shouldShowSavedProjectBackButton("apps", true)).toBe(true);
+    expect(shouldShowSavedProjectBackButton("studio", true)).toBe(false);
+    expect(shouldShowSavedProjectBackButton("apps", false)).toBe(false);
   });
 });
 

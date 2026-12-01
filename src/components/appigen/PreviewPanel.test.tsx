@@ -152,7 +152,9 @@ main { color: red; }`;
       />,
     );
 
-    expect(screen.getByTitle("AppiGen Sandbox Preview").getAttribute("sandbox")).toContain("allow-downloads");
+    const sandbox = screen.getByTitle("AppiGen Sandbox Preview").getAttribute("sandbox");
+    expect(sandbox).toContain("allow-downloads");
+    expect(sandbox).not.toContain("allow-same-origin");
   });
 
   it("shows the generated empty preview skeleton before the first build", () => {

@@ -24,6 +24,8 @@ export default function App({ title }: Props) {
     expect(doc).toContain("window.__appigenReport('render'");
     expect(doc).toContain("stack?'\\n\\n'+stack");
     expect(doc).toContain("https://cdn.tailwindcss.com");
+    expect(doc).toContain("__appigenCmd === 'capture-thumbnail'");
+    expect(doc).toContain("https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js");
     expect(doc).toContain("https://unpkg.com/prop-types@15.8.1/prop-types.min.js");
     expect(doc).toContain("React.PropTypes = PropTypes;");
     expect(doc.indexOf("react.development.js")).toBeLessThan(doc.indexOf("Recharts.js"));

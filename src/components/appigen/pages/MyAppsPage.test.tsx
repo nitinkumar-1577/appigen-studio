@@ -130,6 +130,35 @@ it("displays the saved project thumbnail in its preview card", async () => {
   );
   expect(thumbnail).toHaveAttribute("loading", "lazy");
 });
+  it("shows a first-click opening state and prevents duplicate project opens", async () => {
+    let finishOpening!: () => void;
+    const onViewProject = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishOpening = resolve;
+        }),
+    );
+    render(
+      <MyAppsPage
+        onNavigate={vi.fn()}
+        onViewProject={onViewProject}
+        onOpenProject={vi.fn()}
+        onOpenSignIn={vi.fn()}
+      />,
+    );
+    await screen.findByText("User A app");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const openingButtons = screen.getAllByRole("button", { name: "Opening…" });
+    expect(openingButtons).toHaveLength(2);
+    openingButtons.forEach((button) => expect(button).toBeDisabled());
+    expect(onViewProject).toHaveBeenCalledOnce();
+
+    finishOpening();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Open" })).toBeEnabled(),
+    );
+  });
   it("renames a saved project from My Apps", async () => {
     render(<MyAppsPage onNavigate={vi.fn()} onOpenSignIn={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("User A app")).toBeInTheDocument());

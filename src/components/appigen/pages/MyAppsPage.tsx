@@ -22,8 +22,8 @@ interface MyAppsPageProps {
   onNavigate: (v: ViewKey) => void;
   onNewProject?: () => void;
   onOpenSignIn: () => void;
-  onOpenProject?: (p: ProjectRow) => void;
-  onViewProject?: (p: ProjectRow) => void;
+  onOpenProject?: (p: ProjectRow) => void | Promise<void>;
+  onViewProject?: (p: ProjectRow) => void | Promise<void>;
 }
 const getCachedProjectRows = (userId: string): ProjectRow[] | null => {
   const memoryCache = projectRowsCache.get(userId);
@@ -80,6 +80,7 @@ const [loading, setLoading] = useState(
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [savingRename, setSavingRename] = useState(false);
+  const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
 const load = useCallback(async () => {
   const userId = session?.user.id;
 
@@ -127,6 +128,19 @@ if (!getCachedProjectRows(userId)) {
     setLoading(false);
   }
 }, [session?.user.id, user]);
+
+const handleOpenProject = async (
+  row: ProjectRow,
+  callback?: (project: ProjectRow) => void | Promise<void>,
+) => {
+  if (!callback || openingProjectId) return;
+  setOpeningProjectId(row.id);
+  try {
+    await callback(row);
+  } finally {
+    setOpeningProjectId(null);
+  }
+};
 
 
   useEffect(() => { void load(); }, [load]);
@@ -298,7 +312,8 @@ const handleRename = async (id: string) => {
                   className="glass group overflow-hidden rounded-xl shadow-soft transition-smooth hover:shadow-elevated hover:-translate-y-0.5"
                 >
                   <button
-onClick={() => onViewProject?.(a)}
+onClick={() => void handleOpenProject(a, onViewProject)}
+disabled={openingProjectId !== null}
   className="relative block h-44 w-full overflow-hidden text-left"
   style={{
     background: `linear-gradient(135deg, hsl(${hue} 70% 30%), hsl(${(hue + 30) % 360} 80% 18%))`,
@@ -321,7 +336,7 @@ onClick={() => onViewProject?.(a)}
   )}
 
   <div className="absolute bottom-2 right-2 rounded-md bg-black/50 px-2 py-1 text-[10px] font-medium text-white backdrop-blur">
-    Preview
+    {openingProjectId === a.id ? "Opening…" : "Preview"}
   </div>
 </button>
                   <div className="space-y-3 p-4">
@@ -374,13 +389,20 @@ onClick={() => onViewProject?.(a)}
                     </div>
                     <div className="flex gap-2">
                       <button
-onClick={() => onViewProject?.(a)}
+onClick={() => void handleOpenProject(a, onViewProject)}
+                        disabled={openingProjectId !== null}
                         className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-smooth hover:bg-primary/20"
                       >
-                        <Play className="h-3.5 w-3.5" /> Open
+                        {openingProjectId === a.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}{" "}
+                        {openingProjectId === a.id ? "Opening…" : "Open"}
                       </button>
                       <button
-                        onClick={() => onOpenProject?.(a)}
+                        onClick={() => void handleOpenProject(a, onOpenProject)}
+                        disabled={openingProjectId !== null}
                         className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs font-semibold text-foreground transition-smooth hover:bg-secondary"
                       >
                         <Pencil className="h-3.5 w-3.5" /> Re-edit

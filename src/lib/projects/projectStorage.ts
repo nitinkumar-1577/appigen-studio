@@ -157,7 +157,7 @@ export function readProjectMemory(projectKey: string): ProjectMemory | null {
   return normalizeProjectMemory(memory, projectKey);
 }
 
-export function writeProjectMemory(projectKey: string, memory: ProjectMemory) {
+export function writeProjectMemory(projectKey: string, memory: unknown) {
   try {
     const stored = readJson<unknown>(MEMORY_KEY, {});
     if (!isRecord(stored)) return;

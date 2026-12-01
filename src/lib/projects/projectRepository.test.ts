@@ -167,7 +167,15 @@ describe("project repository account ownership", () => {
   });
 
   it("soft-deletes only the active account's project", async () => {
-    const query = createQuery({ data: { id: "project-a" }, error: null });
+    const query = createQuery({
+      data: {
+        id: "project-a",
+        title: "Private app",
+        updated_at: "2026-01-02T00:00:00Z",
+        project_memory: {},
+      },
+      error: null,
+    });
     mocks.from.mockReturnValue(query);
 
     await deleteProject("project-a", "user-a");
@@ -207,6 +215,45 @@ describe("project repository account ownership", () => {
     })).resolves.toBe("project-a");
     expect(latestQuery.maybeSingle).toHaveBeenCalled();
   });
+
+  it("saves conversation messages without overwriting newer project fields", async () => {
+    const existingMessage = {
+      role: "user" as const,
+      content: "Earlier prompt",
+      timestamp: 100,
+    };
+    const incomingMessage = {
+      role: "user" as const,
+      content: "hi baby",
+      timestamp: 200,
+    };
+    const currentProject = {
+      ...project,
+      title: "Current title",
+      prompt: "Current prompt",
+      code: "current code",
+      messages: [existingMessage],
+    };
+    const query = createQuery({ data: currentProject, error: null });
+    mocks.from.mockReturnValue(query);
+
+    await expect(persistProject({
+      projectId: "project-a",
+      userId: "user-a",
+      title: "Stale title",
+      prompt: "Stale prompt",
+      code: "stale code",
+      messages: [existingMessage, incomingMessage],
+      expectedUpdatedAt: "stale-revision",
+      conversationOnly: true,
+    })).resolves.toBe("project-a");
+
+    expect(query.update).toHaveBeenCalledWith({
+      messages: [existingMessage, incomingMessage],
+      updated_at: expect.any(String),
+    });
+  });
+
     it("loads cloud memory only for the active project owner", async () => {
     const memory = {
       projectKey: "project-a",
@@ -243,7 +290,12 @@ describe("project repository account ownership", () => {
       requirements: ["Keep sidebar"],
     };
     const query = createQuery({
-      data: { id: "project-a" },
+      data: {
+        id: "project-a",
+        title: "Private app",
+        updated_at: "2026-01-02T00:00:00Z",
+        project_memory: {},
+      },
       error: null,
     });
     mocks.from.mockReturnValue(query);
@@ -252,7 +304,7 @@ describe("project repository account ownership", () => {
       saveProjectMemory("project-a", "user-a", memory),
     ).resolves.toBeUndefined();
 
-    expect(query.update).toHaveBeenCalledWith({
+    expect(query.update).toHaveBeenCalledWith(expect.objectContaining({
       project_memory: expect.objectContaining({
         projectId: "project-a",
         projectKey: "project-a",
@@ -260,9 +312,37 @@ describe("project repository account ownership", () => {
         decisions: [],
         changeHistory: [],
       }),
-    });
+      updated_at: expect.any(String),
+    }));
     expect(query.eq).toHaveBeenCalledWith("id", "project-a");
     expect(query.eq).toHaveBeenCalledWith("user_id", "user-a");
     expect(query.is).toHaveBeenCalledWith("deleted_at", null);
+  });
+
+  it("does not overwrite newer project memory from another session", async () => {
+    const query = createQuery({
+      data: {
+        ...project,
+        project_memory: {
+          projectId: "project-a",
+          projectKey: "project-a",
+          title: "Private app",
+          updatedAt: Date.now() + 60_000,
+          requirements: ["Latest saved requirement"],
+        },
+      },
+      error: null,
+    });
+    mocks.from.mockReturnValue(query);
+
+    await expect(
+      saveProjectMemory("project-a", "user-a", {
+        projectId: "project-a",
+        projectKey: "project-a",
+        updatedAt: Date.now(),
+        requirements: ["Stale requirement"],
+      }),
+    ).rejects.toThrow("newer conflicting changes");
+    expect(query.update).not.toHaveBeenCalled();
   });
 });

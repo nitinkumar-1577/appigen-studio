@@ -35,7 +35,7 @@ import { computeChangeRecord, formatChangeRecord } from "@/lib/projects/changeTr
 import { formatUnderstandingForPrompt, understandProject } from "@/lib/projects/projectUnderstanding";
 import { detectConflicts, formatMemoryForPrompt, updateProjectMemory } from "@/lib/projects/projectMemory";
 import type { ProjectMemory } from "@/lib/projects/projectMemory";
-import { clearProjectVersions,saveProjectMemory, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectVersions, pauseBuildJob, persistActivity, persistProject, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, type DurableBuildJob,type StoredProject, } from "@/lib/projects/projectRepository";
+import { clearProjectVersions,saveProjectMemory, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectMemory, loadProjectVersions, pauseBuildJob, persistActivity, persistProject as persistProjectWithBase, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, type DurableBuildJob,type StoredProject, } from "@/lib/projects/projectRepository";
 import {loadLatestAccountBuildJob, loadLatestActiveBuildJob, subscribeToActiveBuildJobs, loadStudioSession, saveStudioSession, subscribeToStudioSession, loadAccountConversationArchive } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
 import { trackAnonymousUsage } from "@/lib/telemetry";
@@ -49,11 +49,17 @@ import {
 } from "@/lib/projects/conversationActivity";
 import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, emptyQualityState, finalizeRepairAttempt, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, type CheckStatus, type QualityState, type RepairAttempt, type RuntimeIssue } from "@/lib/projects/qualityEngine";
 import { hasGeneratedAppSource, hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
+import { mergeProjectMessages } from "@/lib/projects/projectWriteCoordinator";
 
 const SPLIT_STORAGE_KEY = "appigen.studio.split.v1";
 const DEFAULT_SPLIT_RATIO = 30;
+const openProjectRequests = new Map<string, Promise<void>>();
 const clampSplitRatio = (value: number) => Math.min(45, Math.max(20, Math.round(value)));
 export const shouldAutoHideSidebar = (isGenerating: boolean, wasGenerating: boolean) => isGenerating && !wasGenerating;
+export const shouldShowSavedProjectBackButton = (
+  view: ViewKey,
+  hasViewedSavedProject: boolean,
+) => view === "apps" && hasViewedSavedProject;
 
 export const requiresClarification = (prompt: string, hasExistingCode: boolean) => !hasExistingCode && isVagueNewAppPrompt(prompt);
 
@@ -375,6 +381,28 @@ const saveStudioWorkspaceSnapshot = () => {
   studioWorkspaceSnapshotRef.current = captureStudioWorkspaceSnapshot();
 };
 
+const persistProject = (
+  input: Parameters<typeof persistProjectWithBase>[0],
+) =>
+  persistProjectWithBase({
+    ...input,
+    baseTitle:
+      input.baseTitle ?? lastSyncedTitleRef.current ?? undefined,
+    basePrompt:
+      input.basePrompt ?? lastSyncedPromptRef.current ?? undefined,
+    baseCode: input.baseCode ?? lastSyncedCode ?? undefined,
+  });
+
+const syncOpenedSavedProject = (project: StoredProject) => {
+  const pending = pendingSavedProjectRef.current;
+  if (pending?.project.id === project.id) {
+    pendingSavedProjectRef.current = { ...pending, project };
+  }
+  setViewedSavedProject((current) =>
+    current?.project.id === project.id ? { ...current, project } : current,
+  );
+};
+
 const persistWorkspaceSnapshot = async (snapshot: NonNullable<typeof studioWorkspaceSnapshotRef.current>) => {
   const userId = session?.user.id;
   const code = snapshot.workingCode ?? snapshot.lastCode ?? snapshot.partialBuild?.code ?? "";
@@ -498,13 +526,16 @@ const restoreStudioWorkspaceSnapshot = () => {
 };
 
 const navigateView = (next: ViewKey) => {
-    if (view === "apps" && viewedSavedProject) {
+  const returningToSavedWorkspace =
+    next === "studio" && view === "apps" && Boolean(viewedSavedProject);
+  if (viewedSavedProject && next !== "studio") {
     setViewedSavedProject(null);
   }
-  // Restore the previous Studio workspace when returning from a saved project.
-  if (next === "studio" && studioWorkspaceSnapshotRef.current) {
+  // Restore the previous Studio workspace only when explicitly leaving a saved project.
+  if (returningToSavedWorkspace && studioWorkspaceSnapshotRef.current) {
     restoreStudioWorkspaceSnapshot();
   }
+  if (returningToSavedWorkspace) setViewedSavedProject(null);
 
   // Save Studio workspace only when moving directly from Studio to My Apps.
   if (
@@ -1566,76 +1597,18 @@ const unsubscribeSession = subscribeToStudioSession(
       toast({ title: "Prompt is empty", description: "Describe the app you want to build first.", variant: "destructive" });
       return;
     }
+    if (openedSavedProjectRef.current && viewedSavedProject) {
+      setView("studio");
+      setSidebarActiveView("studio");
+      setSidebarPinned(true);
+      setSidebarHidden(false);
+    }
     const requestSequence = ++requestSequenceRef.current;
     let chatSaveUpdatedAt = projectUpdatedAt;
-        // Reuse the selected project's active job instead of creating a duplicate.
-    if (isDeferredSelectedProjectBuild && session?.user?.id && projectId) {
-      try {
-        const selectedJob = await loadLatestBuildJob(projectId, session.user.id);
-
-        if (
-          selectedJob &&
-          ["queued", "running", "retrying"].includes(selectedJob.status)
-        ) {
-          const submitted: ChatMessage = {
-            role: "user",
-            content: trimmed,
-            timestamp: Date.now(),
-          };
-
-          const payload = (selectedJob.request_payload ?? {}) as Record<string, unknown>;
-          const storedMessages = Array.isArray(payload.messages)
-            ? payload.messages as ChatMessage[]
-            : messages;
-          const updatedMessages = [...storedMessages, submitted];
-
-          const { error } = await supabase.rpc(
-            "submit_appigen_build_prompt_update",
-            {
-              p_job_id: selectedJob.id,
-              p_prompt: trimmed,
-              p_messages: updatedMessages,
-            }
-          );
-
-          if (error) throw error;
-
-          setMessages(updatedMessages);
-          setPrompt("");
-          setIsBuilding(true);
-          setIsGeneratingApp(true);
-
-          void saveStudioSession({
-            userId: session.user.id,
-            projectId,
-            title: typeof payload.title === "string" ? payload.title : projectTitle,
-            prompt: "",
-            messages: updatedMessages,
-            activeBuildJobId: selectedJob.id,
-          }).catch((error) => {
-            console.warn("Studio session sync failed:", error);
-          });
-
-          toast({
-            title: "Prompt added",
-            description: "Your prompt has been added to this project's active build.",
-          });
-
-          return;
-        }
-      } catch (error) {
-        toast({
-          title: "Could not update the selected project's build",
-          description: error instanceof Error ? error.message : "Please try again.",
-          variant: "destructive",
-        });
-        return;
-      }
-    }
     lastReportedRef.current = "";
     isRepairingRef.current = false;
 const understandingStartedAt = Date.now();
-     let conversationContext = (selectedProjectAtSubmit?.project.messages ?? messages)
+     let conversationContext = messages
   .slice(-200)
   .map(({ role, content }) => ({ role, content }));
 const recallPrompt = normalizeHinglishRecallPrompt(trimmed, conversationContext);
@@ -1922,6 +1895,79 @@ if (
     const clarifyFirst = intent.needsClarification;
     const questionMode = !intent.shouldBuild || clarifyFirst;
     if (
+      isDeferredSelectedProjectBuild &&
+      !questionMode &&
+      session?.user.id &&
+      projectId
+    ) {
+      try {
+        const selectedJob = await loadLatestBuildJob(projectId, session.user.id);
+        if (requestSequence !== requestSequenceRef.current) return;
+
+        if (
+          selectedJob &&
+          ["queued", "running", "retrying"].includes(selectedJob.status)
+        ) {
+          const submitted: ChatMessage = {
+            role: "user",
+            content: trimmed,
+            timestamp: Date.now(),
+          };
+          const payload = (selectedJob.request_payload ?? {}) as Record<
+            string,
+            unknown
+          >;
+          const updatedMessages = mergeProjectMessages(
+            Array.isArray(payload.messages) ? payload.messages : [],
+            [...messages, submitted],
+          );
+          const { error } = await supabase.rpc(
+            "submit_appigen_build_prompt_update",
+            {
+              p_job_id: selectedJob.id,
+              p_prompt: trimmed,
+              p_messages: updatedMessages,
+            },
+          );
+          if (error) throw error;
+
+          setMessages(updatedMessages);
+          setPrompt("");
+          setIsBuilding(true);
+          setIsGeneratingApp(true);
+          setView("studio");
+          setSidebarActiveView("studio");
+          setMobileStudioTab("chat");
+          void saveStudioSession({
+            userId: session.user.id,
+            projectId,
+            title:
+              typeof payload.title === "string" ? payload.title : projectTitle,
+            prompt: "",
+            messages: updatedMessages,
+            activeBuildJobId: selectedJob.id,
+          }).catch((error) => {
+            console.warn("Studio session sync failed:", error);
+          });
+          toast({
+            title: "Prompt added",
+            description:
+              "Your prompt has been added to this project's active build.",
+          });
+          return;
+        }
+      } catch (error) {
+        toast({
+          title: "Could not update the selected project's build",
+          description:
+            error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+
+    if (
       !selectedProjectAtSubmit &&
       !isDeferredSelectedProjectBuild &&
       session?.user.id &&
@@ -1996,6 +2042,47 @@ if (
     }
 
     if (selectedProjectAtSubmit && !questionMode) {
+      if (
+        openedSavedProjectRef.current &&
+        selectedProjectAtSubmit.project.id === projectId
+      ) {
+        try {
+          const latestJob = await loadLatestBuildJob(
+            projectId,
+            session.user.id,
+          );
+          if (requestSequence !== requestSequenceRef.current) return;
+          if (
+            latestJob &&
+            "status" in latestJob &&
+            latestJob.status === "paused"
+          ) {
+            const resumedJob = await resumeBuildJob(
+              latestJob.id,
+              session.user.id,
+            );
+            if (!resumedJob) {
+              throw new Error("The saved project's paused build could not be resumed.");
+            }
+          }
+          if (requestSequence !== requestSequenceRef.current) return;
+          pendingSavedProjectRef.current = null;
+          deferredSelectedProjectBuildRef.current = true;
+          pendingBuildPromptRef.current = trimmed;
+          setPrompt(trimmed);
+          setResumePendingProjectBuild(true);
+          return;
+        } catch (error) {
+          toast({
+            title: "Saved project build could not be resumed",
+            description:
+              error instanceof Error ? error.message : "Please try again.",
+            variant: "destructive",
+          });
+          return;
+        }
+      }
+
       const studioSnapshot = openedSavedProjectRef.current
         ? captureStudioWorkspaceSnapshot()
         : studioWorkspaceSnapshotRef.current ?? captureStudioWorkspaceSnapshot();
@@ -2182,6 +2269,7 @@ if (clarifyFirst) {
         code: lastCode ?? "",
         messages: clarificationMessages,
         expectedUpdatedAt: projectUpdatedAt ?? undefined,
+        conversationOnly: true,
       });
 
       const savedProject = await loadProject(savedId, session.user.id);
@@ -2382,10 +2470,12 @@ setPrompt("");
             code: lastCode ?? "",
             messages: nextMessages,
             expectedUpdatedAt: chatSaveUpdatedAt ?? undefined,
+            conversationOnly: true,
           });
           if (requestSequence !== requestSequenceRef.current) return;
           const savedProject = await loadProject(savedId, session.user.id);
           if (requestSequence !== requestSequenceRef.current) return;
+          syncOpenedSavedProject(savedProject);
           chatSaveUpdatedAt = savedProject.updated_at;
           setProjectUpdatedAt(savedProject.updated_at);
           setLastSyncedCode(savedProject.code);
@@ -2572,11 +2662,13 @@ if (user && session?.user.id && projectId) {
       code: lastCode ?? "",
       messages: completedMessages,
       expectedUpdatedAt: chatSaveUpdatedAt ?? undefined,
+      conversationOnly: true,
     });
     if (requestSequence !== requestSequenceRef.current) return;
 
     const savedProject = await loadProject(savedId, session.user.id);
     if (requestSequence !== requestSequenceRef.current) return;
+    syncOpenedSavedProject(savedProject);
     setProjectUpdatedAt(savedProject.updated_at);
     setLastSyncedCode(savedProject.code);
     lastSyncedPromptRef.current = savedProject.prompt;
@@ -3235,6 +3327,9 @@ patchPlanEvent(reviewEventId, {
 
 writeProjectMemory(savedId, persistedMemory);
 await saveProjectMemory(savedId, uid, persistedMemory);
+            const memorySavedProject = await loadProject(savedId, uid);
+            setProjectUpdatedAt(memorySavedProject.updated_at);
+            syncOpenedSavedProject(memorySavedProject);
             if (!editMode) {
               const initialVersion = await createProjectVersion({
                 projectId: savedId,
@@ -3261,6 +3356,7 @@ await saveProjectMemory(savedId, uid, persistedMemory);
 
             const finalProject = await loadProject(savedId, uid);
             setProjectUpdatedAt(finalProject.updated_at);
+            syncOpenedSavedProject(finalProject);
             discardProjectDraft();
 
             patchPlanEvent(savingEventId, {
@@ -4139,18 +4235,22 @@ if (latestJob) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasAppWorkspace, sidebarHidden]);
-const openSavedProject = async (selected: { id: string }) => {
+const openSavedProject = (selected: { id: string }): Promise<void> => {
   if (!session?.user.id) {
     toast({
       title: "Sign in required",
       description: "Sign in to open your saved project.",
       variant: "destructive",
     });
-    return;
+    return Promise.resolve();
   }
 
+  const requestKey = `${session.user.id}:${selected.id}`;
+  const existingRequest = openProjectRequests.get(requestKey);
+  if (existingRequest) return existingRequest;
+
   const requestId = ++projectSelectionRequestRef.current;
-  void (async () => {
+  const request = (async () => {
     try {
       const userId = session.user.id;
       const workspaceToPreserve = captureStudioWorkspaceSnapshot();
@@ -4178,6 +4278,9 @@ const openSavedProject = async (selected: { id: string }) => {
         loadLatestBuildJob(selected.id, userId),
       ]);
       if (requestId !== projectSelectionRequestRef.current) return;
+      const projectMemory = await loadProjectMemory(project.id, userId);
+      if (requestId !== projectSelectionRequestRef.current) return;
+      writeProjectMemory(project.id, projectMemory);
 
       const activeJob =
         latestJob &&
@@ -4185,17 +4288,30 @@ const openSavedProject = async (selected: { id: string }) => {
           ? latestJob
           : null;
 
-      await saveStudioSession({
-        userId,
-        projectId: project.id,
+      const selectedSessionSnapshot = JSON.stringify({
+        project_id: project.id,
         title: project.title,
         prompt: project.prompt,
         messages: project.messages,
-        activeBuildJobId:
-          activeJob && ["queued", "running", "retrying"].includes(activeJob.status)
-            ? activeJob.id
-            : null,
       });
+      const previousSessionSnapshot = lastStudioSessionSerializedRef.current;
+      lastStudioSessionSerializedRef.current = selectedSessionSnapshot;
+      try {
+        await saveStudioSession({
+          userId,
+          projectId: project.id,
+          title: project.title,
+          prompt: project.prompt,
+          messages: project.messages,
+          activeBuildJobId:
+            activeJob && ["queued", "running", "retrying"].includes(activeJob.status)
+              ? activeJob.id
+              : null,
+        });
+      } catch (error) {
+        lastStudioSessionSerializedRef.current = previousSessionSnapshot;
+        throw error;
+      }
       if (requestId !== projectSelectionRequestRef.current) return;
 
       requestSequenceRef.current += 1;
@@ -4263,8 +4379,8 @@ const openSavedProject = async (selected: { id: string }) => {
         versions: projectVersions,
         activeJob,
       });
-      setView("studio");
-      setSidebarActiveView("studio");
+      setView("apps");
+      setSidebarActiveView("apps");
       setSidebarPinned(true);
       setSidebarHidden(false);
       setSidebarOverlayOpen(false);
@@ -4281,10 +4397,21 @@ const openSavedProject = async (selected: { id: string }) => {
       });
     }
   })();
+  openProjectRequests.set(requestKey, request);
+  void request.then(() => {
+    if (openProjectRequests.get(requestKey) === request) {
+      openProjectRequests.delete(requestKey);
+    }
+  });
+  return request;
 };
 
 const showStudioWorkspace =
   view === "studio" || Boolean(viewedSavedProject);
+const isBrowsingSavedProject = shouldShowSavedProjectBackButton(
+  view,
+  Boolean(viewedSavedProject),
+);
   if (!authReady || (user && accountProjectLoading)) {
     return (
       <div className="flex h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
@@ -4312,7 +4439,7 @@ workspaceActive={(view === "studio" && hasAppWorkspace) || Boolean(viewedSavedPr
 
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <header className="relative z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-3 sm:px-6 backdrop-blur-xl">
-            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
 {((view === "studio" && hasAppWorkspace) || Boolean(viewedSavedProject)) && (  <button
     type="button"
     onMouseEnter={() => setSidebarOverlayOpen(true)}
@@ -4324,32 +4451,30 @@ workspaceActive={(view === "studio" && hasAppWorkspace) || Boolean(viewedSavedPr
     <Menu className="h-5 w-5" />
   </button>
 )}
-         {viewedSavedProject ? (
-  <div className="flex min-w-0 items-center gap-2">
-    <button
-      type="button"
-      onClick={() => {
-        pendingSavedProjectRef.current = null;
-        setViewedSavedProject(null);
-        restoreStudioWorkspaceSnapshot();
-        setView("apps");
-        setSidebarActiveView("apps");
-      }}
-      className="flex shrink-0 items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
-    >
-      <ArrowLeft className="h-4 w-4" />
-        Back to My Apps
-    </button>
-<h1 className="absolute left-1/2 z-10 max-w-[32vw] -translate-x-1/2 truncate text-center font-display text-lg font-semibold text-foreground pointer-events-none">
-  {projectTitle}    </h1>
-  </div>
-) : view === "studio" ? (
-  <h1 className="min-w-0 max-w-[18ch] sm:max-w-[40ch] truncate font-display text-sm sm:text-base font-semibold text-foreground">
+         {isBrowsingSavedProject && (
+  <button
+    type="button"
+    onClick={() => {
+      pendingSavedProjectRef.current = null;
+      setViewedSavedProject(null);
+      restoreStudioWorkspaceSnapshot();
+      setView("apps");
+      setSidebarActiveView("apps");
+    }}
+    aria-label="Back to My Apps"
+    className="flex shrink-0 items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+  >
+    <ArrowLeft className="h-4 w-4" />
+    <span className="hidden sm:inline">Back to My Apps</span>
+  </button>
+)}
+         {view === "studio" ? (
+  <h1 className="min-w-0 flex-1 truncate font-display text-sm sm:text-base font-semibold text-foreground">
     {projectTitle}
   </h1>
 ) : (
-  <h1 className="truncate font-display text-sm sm:text-base font-semibold text-foreground">
-    {VIEW_TITLES[view]}
+  <h1 className="min-w-0 flex-1 truncate font-display text-sm sm:text-base font-semibold text-foreground">
+    {isBrowsingSavedProject ? projectTitle : VIEW_TITLES[view]}
   </h1>
 )}
 {view === "studio" && (
