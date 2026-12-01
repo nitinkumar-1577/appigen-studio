@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   Menu,
   LayoutDashboard,
@@ -54,34 +54,6 @@ interface SidebarProps {
 
 export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpenPricing, pinned, hidden, overlayOpen,workspaceActive, onOverlayOpenChange, mobileOpen, onMobileOpenChange }: SidebarProps) => {
   const { accent, setAccent } = useApp();
-  const [overlayPinnedByClick, setOverlayPinnedByClick] = useState(false);
-
-  useEffect(() => {
-    if (!overlayOpen) {
-      setOverlayPinnedByClick(false);
-    }
-  }, [overlayOpen]);
-    const handleDesktopTriggerEnter = () => {
-    if (!overlayPinnedByClick) {
-      onOverlayOpenChange(true);
-    }
-  };
-
-  const handleDesktopTriggerClick = () => {
-    if (overlayPinnedByClick) {
-      setOverlayPinnedByClick(false);
-      onOverlayOpenChange(false);
-    } else {
-      setOverlayPinnedByClick(true);
-      onOverlayOpenChange(true);
-    }
-  };
-
-  const handleDesktopOverlayMouseLeave = () => {
-    if (!overlayPinnedByClick) {
-      onOverlayOpenChange(false);
-    }
-  };
   useEffect(() => {
     if (!overlayOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -232,18 +204,17 @@ export const Sidebar = ({ active, onChange, onOpenSettings, onOpenSignIn, onOpen
     )}
 
     <div
-   className={`fixed left-0 top-0 h-dvh z-50 hidden items-start md:flex ${
+   className={`pointer-events-none fixed left-0 top-0 h-dvh z-50 hidden items-start md:flex ${
         overlayOpen ? "w-[332px]" : "w-11"
       }`}
-      onMouseEnter={handleDesktopTriggerEnter}
-      onMouseLeave={handleDesktopOverlayMouseLeave}
     >
     
 
       {overlayOpen && (
         <aside
           aria-label="Workspace navigation"
-        className="fixed inset-y-0 left-0 z-40 h-dvh w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar shadow-elevated animate-fade-in md:flex"
+        onMouseLeave={() => onOverlayOpenChange(false)}
+        className="pointer-events-auto fixed inset-y-0 left-0 z-40 h-dvh w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar shadow-elevated animate-fade-in md:flex"
         >
      {renderSidebarBody({
   mobile: false,

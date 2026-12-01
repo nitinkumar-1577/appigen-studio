@@ -12,8 +12,11 @@ export const hasGeneratedAppSource = (code: string | null | undefined) => {
   const normalized = source.replace(/\s+/g, " ").trim();
   const isDefaultStarter =
     /^(?:import React from ['"]react['"]; )?const App = \(\) => \{ return \( <div> <h1>Hello, World!<\/h1> <\/div> \); \}; export default App;$/.test(normalized);
+  const isBuildPlaceholder = normalized
+    .toLowerCase()
+    .includes("describe an app and build it to see your preview here");
 
-  return !isDefaultStarter;
+  return !isDefaultStarter && !isBuildPlaceholder;
 };
 
 export const hasMeaningfulStudioWork = (workspace: {

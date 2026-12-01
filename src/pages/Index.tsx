@@ -4440,12 +4440,14 @@ workspaceActive={(view === "studio" && hasAppWorkspace) || Boolean(viewedSavedPr
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <header className="relative z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-3 sm:px-6 backdrop-blur-xl">
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-{((view === "studio" && hasAppWorkspace) || Boolean(viewedSavedProject)) && (  <button
+{((view === "studio" && hasAppWorkspace) || Boolean(viewedSavedProject)) && (
+  <button
     type="button"
     onMouseEnter={() => setSidebarOverlayOpen(true)}
-    onClick={() => setSidebarOverlayOpen((prev) => !prev)}
-    aria-label="Toggle workspace sidebar"
-    title="Toggle sidebar"
+    onFocus={() => setSidebarOverlayOpen(true)}
+    onClick={() => setSidebarOverlayOpen(true)}
+    aria-label="Open workspace sidebar"
+    title="Open sidebar"
     className="hidden h-9 w-9 shrink-0 items-center justify-center border-0 bg-transparent p-0 text-muted-foreground md:flex"
   >
     <Menu className="h-5 w-5" />
@@ -4469,7 +4471,7 @@ workspaceActive={(view === "studio" && hasAppWorkspace) || Boolean(viewedSavedPr
   </button>
 )}
          {view === "studio" ? (
-  <h1 className="min-w-0 flex-1 truncate font-display text-sm sm:text-base font-semibold text-foreground">
+  <h1 className="w-fit min-w-0 max-w-[18ch] shrink truncate font-display text-sm sm:max-w-[40ch] sm:text-base font-semibold text-foreground">
     {projectTitle}
   </h1>
 ) : (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, requiresClarification, resolveProjectTitle, resolveSplitDrop, shouldAutoHideSidebar, shouldShowSavedProjectBackButton } from "./Index";
-import { hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
+import { hasGeneratedAppSource, hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
 import { shouldAppendPromptToActiveBuild } from "@/lib/projects/buildWorkflow";
 
 describe("Index startup state", () => {
@@ -51,6 +51,13 @@ describe("Index startup state", () => {
       messages: [],
       hasActiveBuild: true,
     })).toBe(true);
+  });
+
+  it("does not show a preview for the saved default build-instruction scaffold", () => {
+    expect(hasGeneratedAppSource(`export default function App() {
+      return <main><p>Describe an app and build it to see your preview here.</p></main>;
+    }`)).toBe(false);
+    expect(hasGeneratedAppSource("export default function App() { return <main>Generated app</main>; }")).toBe(true);
   });
 });
 
