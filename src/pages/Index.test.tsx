@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, requiresClarification, resolveProjectTitle, resolveSplitDrop, shouldAutoHideSidebar } from "./Index";
+import { hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
+import { shouldAppendPromptToActiveBuild } from "@/lib/projects/buildWorkflow";
 
 describe("Index startup state", () => {
   it("starts every fresh Studio session as a clean Untitled Project", () => {
@@ -12,6 +14,43 @@ describe("Index startup state", () => {
       versions: [],
       mobileTab: "chat",
     });
+  });
+
+  it("does not treat an empty Untitled workspace as meaningful work", () => {
+    expect(hasMeaningfulStudioWork({
+      prompt: "",
+      code: null,
+      messages: [],
+    })).toBe(false);
+    expect(hasMeaningfulStudioWork({
+      prompt: "",
+      code: "const App = () => { return ( <div> <h1>Hello, World!</h1> </div> ); }; export default App;",
+      messages: [],
+    })).toBe(false);
+  });
+
+  it("preserves conversation, prompt, generated code, and active builds", () => {
+    expect(hasMeaningfulStudioWork({
+      prompt: "",
+      code: null,
+      messages: [{ role: "assistant", content: "A previous answer", timestamp: 1 }],
+    })).toBe(true);
+    expect(hasMeaningfulStudioWork({
+      prompt: "Build a dashboard",
+      code: null,
+      messages: [],
+    })).toBe(true);
+    expect(hasMeaningfulStudioWork({
+      prompt: "",
+      code: "export default function App() { return <main />; }",
+      messages: [],
+    })).toBe(true);
+    expect(hasMeaningfulStudioWork({
+      prompt: "",
+      code: null,
+      messages: [],
+      hasActiveBuild: true,
+    })).toBe(true);
   });
 });
 
@@ -99,6 +138,15 @@ describe("sidebar auto-hide rules", () => {
   it("collapses the sidebar only when a real build or edit starts", () => {
     expect(shouldAutoHideSidebar(true, false)).toBe(true);
     expect(shouldAutoHideSidebar(true, true)).toBe(false);
+  });
+});
+
+describe("active build prompt routing", () => {
+  it("only appends build requests to an active job for the current project", () => {
+    expect(shouldAppendPromptToActiveBuild(false, "project-a", "project-a")).toBe(true);
+    expect(shouldAppendPromptToActiveBuild(false, null, "project-a")).toBe(false);
+    expect(shouldAppendPromptToActiveBuild(false, "project-a", "project-b")).toBe(false);
+    expect(shouldAppendPromptToActiveBuild(true, "project-a", "project-a")).toBe(false);
   });
 });
 

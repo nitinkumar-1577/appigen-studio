@@ -29,7 +29,7 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/integrations/supabase/
 import { readGeneratedBackendState } from "@/lib/backend/generatedAppBackendStorage";
 import { isNewAppPrompt, isProjectConversation } from "@/lib/projects/promptIntent";
 import { formatImplementationPlan } from "@/lib/projects/implementationPlan";
-import { mergeGeneratedFile, orderBuildFiles, runSequentialFileBuild, selectFilesForEdit, validateBuildFileResponse, validateFileTree, type BuildFileProgress } from "@/lib/projects/buildWorkflow";
+import { mergeGeneratedFile, orderBuildFiles, runSequentialFileBuild, selectFilesForEdit, shouldAppendPromptToActiveBuild, validateBuildFileResponse, validateFileTree, type BuildFileProgress } from "@/lib/projects/buildWorkflow";
 import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, deleteLocalVersion, discardProjectDraft, readProjectChangeRecords, readProjectDraft, readLocalVersionsForProject, readProjectMemory, writeLocalVersion, writeProjectChangeRecord, writeProjectDraft, writeProjectMemory, writeProjectMessages, type ChatMessage, type LocalProjectVersion } from "@/lib/projects/projectStorage";
 import { computeChangeRecord, formatChangeRecord } from "@/lib/projects/changeTracking";
 import { formatUnderstandingForPrompt, understandProject } from "@/lib/projects/projectUnderstanding";
@@ -48,6 +48,7 @@ import {
   type BuildActivityEvent,
 } from "@/lib/projects/conversationActivity";
 import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, emptyQualityState, finalizeRepairAttempt, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, type CheckStatus, type QualityState, type RepairAttempt, type RuntimeIssue } from "@/lib/projects/qualityEngine";
+import { hasGeneratedAppSource, hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
 
 const SPLIT_STORAGE_KEY = "appigen.studio.split.v1";
 const DEFAULT_SPLIT_RATIO = 30;
@@ -107,25 +108,6 @@ export const createInitialStudioState = () => ({
   versions: [] as LocalProjectVersion[],
   mobileTab: "chat" as const,
 });
-
-export const hasGeneratedAppSource = (
-  code: string | null | undefined,
-) => {
-  if (!code?.trim()) return false;
-
-  const source = code
-    .replace(/^\s*\/\/\s*FILE:[^\n]*(?:\n|$)/gim, "")
-    .trim();
-
-  if (!source) return false;
-
-  const normalized = source.replace(/\s+/g, " ").trim();
-
-  const isDefaultStarter =
-    /^(?:import React from ['"]react['"]; )?const App = \(\) => \{ return \( <div> <h1>Hello, World!<\/h1> <\/div> \); \}; export default App;$/.test(normalized);
-
-  return !isDefaultStarter;
-};
 
 export const removePromptConversationBlocks = (messages: ChatMessage[], promptText: string) => {
   const result: ChatMessage[] = [];
@@ -227,7 +209,16 @@ const pendingSavedProjectRef = useRef<{
   project: Awaited<ReturnType<typeof loadProject>>;
   versions: LocalProjectVersion[];
   activeJob: Awaited<ReturnType<typeof loadLatestBuildJob>>;
+  selectionId: number;
 } | null>(null);
+const workspaceSaveInFlightRef = useRef<{
+  snapshot: NonNullable<typeof studioWorkspaceSnapshotRef.current>;
+  promise: Promise<void>;
+} | null>(null);
+const workspaceCreateIdsRef = useRef(new WeakMap<object, string>());
+const projectSelectionRequestRef = useRef(0);
+const requestSequenceRef = useRef(0);
+const newProjectInFlightRef = useRef(false);
 const [resumePendingProjectBuild, setResumePendingProjectBuild] = useState(false);
 const deferredSelectedProjectBuildRef = useRef(false);
   const pendingBuildPromptRef = useRef<string | null>(null);
@@ -344,10 +335,7 @@ const pendingBuildRef = useRef<{ title: string; provider: string; editMode: bool
     wasGeneratingRef.current = isGeneratingApp;
   }, [isGeneratingApp]);
 
-const saveStudioWorkspaceSnapshot = () => {
-  if (openedSavedProjectRef.current) return;
-
-  studioWorkspaceSnapshotRef.current = {
+const captureStudioWorkspaceSnapshot = () => ({
     prompt,
     doc,
     projectTitle,
@@ -379,7 +367,85 @@ const saveStudioWorkspaceSnapshot = () => {
         }
       : null,
     durableQueueAccepted: durableQueueAcceptedRef.current,
-  };
+  });
+
+const saveStudioWorkspaceSnapshot = () => {
+  if (openedSavedProjectRef.current) return;
+
+  studioWorkspaceSnapshotRef.current = captureStudioWorkspaceSnapshot();
+};
+
+const persistWorkspaceSnapshot = async (snapshot: NonNullable<typeof studioWorkspaceSnapshotRef.current>) => {
+  const userId = session?.user.id;
+  const code = snapshot.workingCode ?? snapshot.lastCode ?? snapshot.partialBuild?.code ?? "";
+  const meaningful = hasMeaningfulStudioWork({
+    prompt: snapshot.prompt,
+    code,
+    messages: snapshot.messages,
+    hasUserContent: snapshot.titleManuallyEdited,
+    hasActiveBuild:
+      snapshot.isBuilding ||
+      snapshot.isGeneratingApp ||
+      snapshot.durableQueueAccepted ||
+      Boolean(snapshot.partialBuild),
+  });
+
+  if (!meaningful) return;
+  if (!userId) throw new Error("Sign in to save this Studio workspace before switching projects.");
+
+  const inFlight = workspaceSaveInFlightRef.current;
+  if (inFlight) {
+    await inFlight.promise;
+    if (inFlight.snapshot === snapshot) return;
+    return persistWorkspaceSnapshot(snapshot);
+  }
+
+  const pending = (async () => {
+    let createId: string | undefined;
+    if (!snapshot.projectId) {
+      createId = workspaceCreateIdsRef.current.get(snapshot) ?? crypto.randomUUID();
+      workspaceCreateIdsRef.current.set(snapshot, createId);
+    }
+    const savedId = await persistProject({
+      projectId: snapshot.projectId,
+      createId,
+      userId,
+      title: snapshot.projectTitle,
+      prompt: snapshot.prompt,
+      code,
+      messages: snapshot.messages,
+      expectedUpdatedAt: snapshot.projectUpdatedAt ?? undefined,
+    });
+
+    snapshot.projectId = savedId;
+    const savedProject = await loadProject(savedId, userId);
+    const savedVersions = await loadProjectVersions(savedId, userId);
+    const savedVersionIds = new Set(savedVersions.map((version) => version.id));
+    for (const version of snapshot.versions) {
+      if (savedVersionIds.has(version.id)) continue;
+      await createProjectVersion({
+        projectId: savedId,
+        userId,
+        code: version.code,
+        prompt: version.prompt,
+        id: version.id,
+      });
+    }
+    snapshot.projectUpdatedAt = savedProject.updated_at;
+    snapshot.lastSyncedCode = savedProject.code;
+    snapshot.lastSyncedPrompt = savedProject.prompt;
+    snapshot.lastSyncedTitle = savedProject.title;
+    snapshot.lastSyncedMessages = JSON.stringify(savedProject.messages);
+  })();
+  workspaceSaveInFlightRef.current = { snapshot, promise: pending };
+
+  try {
+    await pending;
+  } finally {
+    if (workspaceSaveInFlightRef.current?.promise === pending) {
+      workspaceSaveInFlightRef.current = null;
+    }
+  }
 };
 
 const restoreStudioWorkspaceSnapshot = () => {
@@ -581,10 +647,11 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
 
     const restoreStudioSession = async () => {
       studioSessionHydratingRef.current = true;
+      const restoreRequestId = projectSelectionRequestRef.current;
 
       try {
         const saved = await loadStudioSession(userId);
-        if (disposed) return;
+        if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
 
         if (!saved) return;
 
@@ -602,11 +669,11 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
 
         if (saved.project_id) {
          const project = await loadProject(saved.project_id, userId);
-if (disposed) return;
+if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
 writeProjectMemory(project.id, project.project_memory as ProjectMemory);
 
           const projectVersions = await loadProjectVersions(project.id, userId);
-          if (disposed) return;
+          if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
 
           setProjectId(project.id);
           setProjectUpdatedAt(project.updated_at);
@@ -982,11 +1049,13 @@ const unsubscribeSession = subscribeToStudioSession(
 
   useEffect(() => {
     if (!authReady || !session?.user.id) return;
+    let disposed = false;
     const refreshActiveProject = async (changedProjectId?: string) => {
       if (!projectId || (changedProjectId && changedProjectId !== projectId)) return;
       if (document.activeElement?.id === "app-prompt") return;
       try {
         const remote = await loadProject(projectId, session.user.id);
+        if (disposed) return;
         const remoteChanged = remote.code !== lastSyncedCode;
         const localAlsoChanged = lastCode !== lastSyncedCode;
         const remotePromptChanged = remote.prompt !== lastSyncedPromptRef.current;
@@ -1017,8 +1086,10 @@ const unsubscribeSession = subscribeToStudioSession(
         setMessages(remote.messages);
         setDoc(buildDocFromPrompt(remote.prompt, remote.code));
         const remoteVersions = await loadProjectVersions(remote.id, session.user.id);
+        if (disposed) return;
         setVersions(remoteVersions);
       } catch (error) {
+        if (disposed) return;
         if (
           (typeof error === "object" && error !== null && "code" in error && error.code === "PGRST116") ||
           (error instanceof Error && /not found|deleted|changed|json object requested|0 rows/i.test(error.message))
@@ -1046,13 +1117,15 @@ const unsubscribeSession = subscribeToStudioSession(
       refreshProject: refreshActiveProject,
       refreshVersions: async (changedProjectId) => {
         if (changedProjectId !== projectId) return;
-        setVersions(await loadProjectVersions(changedProjectId, session.user.id));
+        const remoteVersions = await loadProjectVersions(changedProjectId, session.user.id);
+        if (!disposed) setVersions(remoteVersions);
       },
       onDisconnected: () => { void refreshActiveProject(); },
     });
     return () => {
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
+      disposed = true;
       unsubscribe();
     };
   }, [authReady, session?.user.id, projectId, lastCode, lastSyncedCode]);
@@ -1172,10 +1245,13 @@ const unsubscribeSession = subscribeToStudioSession(
       JSON.stringify(messages) !== lastSyncedMessagesRef.current;
 
     if (!hasUnsyncedChanges) return;
+    let disposed = false;
     const timeout = window.setTimeout(() => {
       void persistProject({ projectId, userId: session.user.id, title: projectTitle, prompt, code: lastCode, messages, expectedUpdatedAt: projectUpdatedAt ?? undefined })
         .then(async (savedId) => {
+          if (disposed || savedId !== projectId) return;
           const authoritative = await loadProject(savedId, session.user.id);
+          if (disposed) return;
           setProjectUpdatedAt(authoritative.updated_at);
           setLastSyncedCode(authoritative.code);
           lastSyncedPromptRef.current = authoritative.prompt;
@@ -1183,9 +1259,14 @@ const unsubscribeSession = subscribeToStudioSession(
           lastSyncedMessagesRef.current = JSON.stringify(authoritative.messages);
           promptDirtyRef.current = false;
         })
-        .catch((error: unknown) => toast({ title: "Project auto-save failed", description: error instanceof Error ? error.message : "Your latest changes could not be saved.", variant: "destructive" }));
+        .catch((error: unknown) => {
+          if (!disposed) toast({ title: "Project auto-save failed", description: error instanceof Error ? error.message : "Your latest changes could not be saved.", variant: "destructive" });
+        });
     }, 650);
-    return () => window.clearTimeout(timeout);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timeout);
+    };
 }, [authReady, user, session?.user.id, projectId, projectTitle, prompt, lastCode, lastSyncedCode, messages, projectUpdatedAt]);  const refreshQuality = (overrides: { code?: string | null; reviewFindings?: QualityState["reviewFindings"]; runtimeErrors?: RuntimeIssue[]; repairAttempts?: RepairAttempt[]; previewStatus?: "idle" | "pending" | "mounted" | "error"; previewSummary?: string } = {}) => {
     const code = overrides.code ?? lastCode ?? "";
     const runtimeErrors = overrides.runtimeErrors ?? runtimeIssuesRef.current;
@@ -1485,6 +1566,8 @@ const unsubscribeSession = subscribeToStudioSession(
       toast({ title: "Prompt is empty", description: "Describe the app you want to build first.", variant: "destructive" });
       return;
     }
+    const requestSequence = ++requestSequenceRef.current;
+    let chatSaveUpdatedAt = projectUpdatedAt;
         // Reuse the selected project's active job instead of creating a duplicate.
     if (isDeferredSelectedProjectBuild && session?.user?.id && projectId) {
       try {
@@ -1543,75 +1626,6 @@ const unsubscribeSession = subscribeToStudioSession(
       } catch (error) {
         toast({
           title: "Could not update the selected project's build",
-          description: error instanceof Error ? error.message : "Please try again.",
-          variant: "destructive",
-        });
-        return;
-      }
-    }
-        // If a durable build is already active, append this prompt to that same build.
-if (
-  session?.user?.id &&
-  !selectedProjectAtSubmit &&
-  !isDeferredSelectedProjectBuild
-) {      try {
-        const activeJob = await loadLatestActiveBuildJob(session.user.id);
-
-        if (activeJob) {
-          const submitted: ChatMessage = {
-            role: "user",
-            content: trimmed,
-            timestamp: Date.now(),
-          };
-
-          const payload = (activeJob.request_payload ?? {}) as Record<string, unknown>;
-          const storedMessages = Array.isArray(payload.messages)
-            ? payload.messages as ChatMessage[]
-            : messages;
-
-          const updatedMessages = [...storedMessages, submitted];
-
-          const { error } = await supabase.rpc(
-            "submit_appigen_build_prompt_update",
-            {
-              p_job_id: activeJob.id,
-             p_prompt: trimmed,
-              p_messages: updatedMessages,
-            }
-          );
-
-          if (error) throw error;
-
-          setProjectId(activeJob.project_id);
-          setMessages(updatedMessages);
-          setPrompt("");
-          setIsBuilding(true);
-          setIsGeneratingApp(true);
-          setView("studio");
-          setSidebarActiveView("studio");
-          setMobileStudioTab("chat");
-
-          void saveStudioSession({
-            userId: session.user.id,
-            projectId: activeJob.project_id,
-            title: typeof payload.title === "string" ? payload.title : projectTitle,
-            prompt: "",
-            messages: updatedMessages,
-            activeBuildJobId: activeJob.id,
-          }).catch((error) => {
-            console.warn("Studio session sync failed:", error);
-          });
-
-          toast({
-            title: "Prompt added",
-            description: "Your change will be applied to the current build.",
-          });
-
-          return;
-        }
-      } catch (error) {
-        toast({
-          title: "Could not add prompt",
           description: error instanceof Error ? error.message : "Please try again.",
           variant: "destructive",
         });
@@ -1907,65 +1921,105 @@ if (
   (Boolean(lastCode) && !isNewAppPrompt(trimmed));
     const clarifyFirst = intent.needsClarification;
     const questionMode = !intent.shouldBuild || clarifyFirst;
-    if (selectedProjectAtSubmit && !questionMode) {
-  if (!studioWorkspaceSnapshotRef.current) {
-    saveStudioWorkspaceSnapshot();
-  }
+    if (
+      !selectedProjectAtSubmit &&
+      !isDeferredSelectedProjectBuild &&
+      session?.user.id &&
+      projectId &&
+      !questionMode
+    ) {
+      try {
+        const activeJob = await loadLatestActiveBuildJob(session.user.id);
+        if (
+          requestSequence !== requestSequenceRef.current
+        ) return;
 
-  const studioSnapshot = studioWorkspaceSnapshotRef.current;
+        if (
+          activeJob &&
+          shouldAppendPromptToActiveBuild(
+            questionMode,
+            projectId,
+            activeJob.project_id,
+          )
+        ) {
+          const submitted: ChatMessage = {
+            role: "user",
+            content: trimmed,
+            timestamp: Date.now(),
+          };
+          const payload = (activeJob.request_payload ?? {}) as Record<string, unknown>;
+          const storedMessages = Array.isArray(payload.messages)
+            ? payload.messages as ChatMessage[]
+            : messages;
+          const updatedMessages = [...storedMessages, submitted];
+          const { error } = await supabase.rpc(
+            "submit_appigen_build_prompt_update",
+            {
+              p_job_id: activeJob.id,
+              p_prompt: trimmed,
+              p_messages: updatedMessages,
+            },
+          );
+          if (error) throw error;
 
-  if (
-    studioSnapshot &&
-    !studioSnapshot.projectId &&
-    (
-      Boolean(studioSnapshot.lastCode?.trim()) ||
-      Boolean(studioSnapshot.prompt.trim()) ||
-      studioSnapshot.messages.some(
-        (message) => message.role === "user" && message.content.trim()
-      ) ||
-      studioSnapshot.isBuilding ||
-      studioSnapshot.isGeneratingApp ||
-      Boolean(studioSnapshot.partialBuild)
-    ) &&
-    session?.user?.id
-  ) {
-    try {
-      const savedStudioId = await persistProject({
-        projectId: null,
-        userId: session.user.id,
-        title: studioSnapshot.projectTitle,
-        prompt: studioSnapshot.prompt,
-        code: studioSnapshot.lastCode ?? "",
-        messages: studioSnapshot.messages,
-      });
-
-      const savedStudioProject = await loadProject(
-        savedStudioId,
-        session.user.id
-      );
-
-      studioSnapshot.projectId = savedStudioId;
-      studioSnapshot.projectUpdatedAt = savedStudioProject.updated_at;
-      studioSnapshot.lastSyncedCode = savedStudioProject.code;
-      studioSnapshot.lastSyncedPrompt = savedStudioProject.prompt;
-      studioSnapshot.lastSyncedTitle = savedStudioProject.title;
-      studioSnapshot.lastSyncedMessages = JSON.stringify(
-        savedStudioProject.messages
-      );
-    } catch (error) {
-      toast({
-        title: "Studio workspace could not be saved",
-        description:
-          error instanceof Error
-            ? error.message
-            : "Please try again before switching projects.",
-        variant: "destructive",
-      });
-      return;
-    }
-  
-   
+          setMessages(updatedMessages);
+          setPrompt("");
+          setIsBuilding(true);
+          setIsGeneratingApp(true);
+          setMobileStudioTab("chat");
+          void saveStudioSession({
+            userId: session.user.id,
+            projectId,
+            title:
+              typeof payload.title === "string" ? payload.title : projectTitle,
+            prompt: "",
+            messages: updatedMessages,
+            activeBuildJobId: activeJob.id,
+          }).catch((error) => {
+            console.warn("Studio session sync failed:", error);
+          });
+          toast({
+            title: "Prompt added",
+            description: "Your change will be applied to the current build.",
+          });
+          return;
+        }
+      } catch (error) {
+        toast({
+          title: "Could not add prompt",
+          description:
+            error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        });
+        return;
       }
+    }
+
+    if (selectedProjectAtSubmit && !questionMode) {
+      const studioSnapshot = openedSavedProjectRef.current
+        ? captureStudioWorkspaceSnapshot()
+        : studioWorkspaceSnapshotRef.current ?? captureStudioWorkspaceSnapshot();
+      if (!openedSavedProjectRef.current && !studioWorkspaceSnapshotRef.current) {
+        studioWorkspaceSnapshotRef.current = studioSnapshot;
+      }
+
+      try {
+        await persistWorkspaceSnapshot(studioSnapshot);
+      } catch (error) {
+        toast({
+          title: "Studio workspace could not be saved",
+          description:
+            error instanceof Error
+              ? error.message
+              : "Please try again before switching projects.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (
+        pendingSavedProjectRef.current !== selectedProjectAtSubmit ||
+        selectedProjectAtSubmit.selectionId !== projectSelectionRequestRef.current
+      ) return;
 
     const selectedProject = selectedProjectAtSubmit.project;
     let selectedActiveJob = selectedProjectAtSubmit.activeJob;
@@ -1983,6 +2037,10 @@ if (
 
         selectedActiveJob = resumedJob;
       }
+      if (
+        pendingSavedProjectRef.current !== selectedProjectAtSubmit ||
+        selectedProjectAtSubmit.selectionId !== projectSelectionRequestRef.current
+      ) return;
 
       openedSavedProjectRef.current = true;
       pendingSavedProjectRef.current = null;
@@ -2314,6 +2372,27 @@ setPrompt("");
       if (questionMode) {
         setProgressStage("Planning");
         setIsChatThinking(true);
+
+        if (user && session?.user.id && projectId) {
+          const savedId = await persistProject({
+            projectId,
+            userId: session.user.id,
+            title: projectTitle,
+            prompt: trimmed,
+            code: lastCode ?? "",
+            messages: nextMessages,
+            expectedUpdatedAt: chatSaveUpdatedAt ?? undefined,
+          });
+          if (requestSequence !== requestSequenceRef.current) return;
+          const savedProject = await loadProject(savedId, session.user.id);
+          if (requestSequence !== requestSequenceRef.current) return;
+          chatSaveUpdatedAt = savedProject.updated_at;
+          setProjectUpdatedAt(savedProject.updated_at);
+          setLastSyncedCode(savedProject.code);
+          lastSyncedPromptRef.current = savedProject.prompt;
+          lastSyncedTitleRef.current = savedProject.title;
+          lastSyncedMessagesRef.current = JSON.stringify(savedProject.messages);
+        }
         
         const { data: authData } = await supabase.auth.getSession();
         const accessToken = authData.session?.access_token ?? SUPABASE_PUBLISHABLE_KEY;
@@ -2370,6 +2449,7 @@ const assistantTimestamp = Date.now();
 
           const payload = line.slice(5).trim();
           if (!payload) return;
+          if (requestSequence !== requestSequenceRef.current) return;
 
           const event = JSON.parse(payload) as {
             type?: string;
@@ -2466,6 +2546,7 @@ if (!streamCompleted) {
 if (!streamedAnswer.trim()) {
   throw new Error("The conversation route returned no answer.");
 }
+if (requestSequence !== requestSequenceRef.current) return;
 
         const completedMessages = [
           ...nextMessages,
@@ -2490,10 +2571,12 @@ if (user && session?.user.id && projectId) {
       prompt: trimmed,
       code: lastCode ?? "",
       messages: completedMessages,
-      expectedUpdatedAt: projectUpdatedAt ?? undefined,
+      expectedUpdatedAt: chatSaveUpdatedAt ?? undefined,
     });
+    if (requestSequence !== requestSequenceRef.current) return;
 
     const savedProject = await loadProject(savedId, session.user.id);
+    if (requestSequence !== requestSequenceRef.current) return;
     setProjectUpdatedAt(savedProject.updated_at);
     setLastSyncedCode(savedProject.code);
     lastSyncedPromptRef.current = savedProject.prompt;
@@ -3272,6 +3355,7 @@ await saveProjectMemory(savedId, uid, persistedMemory);
         description: "Static/project validation passed. Awaiting live preview verification; errors will be reported if detected.",
       });
     } catch (err: unknown) {
+            if (requestSequence !== requestSequenceRef.current) return;
             if (questionMode) {
         const wasAborted =
           (err instanceof Error && err.name === "AbortError") ||
@@ -3286,14 +3370,45 @@ await saveProjectMemory(savedId, uid, persistedMemory);
               "I couldn't complete that response."
             );
 
-        setMessages((current) => [
-          ...current,
+        const failedMessages: ChatMessage[] = [
+          ...nextMessages,
           {
             role: "assistant",
             content: message,
             timestamp: Date.now(),
           },
-        ]);
+        ];
+        setMessages(failedMessages);
+
+        if (user && session?.user.id && projectId) {
+          try {
+            const savedId = await persistProject({
+              projectId,
+              userId: session.user.id,
+              title: projectTitle,
+              prompt: trimmed,
+              code: lastCode ?? "",
+              messages: failedMessages,
+              expectedUpdatedAt: chatSaveUpdatedAt ?? undefined,
+            });
+            if (requestSequence !== requestSequenceRef.current) return;
+            const savedProject = await loadProject(savedId, session.user.id);
+            if (requestSequence !== requestSequenceRef.current) return;
+            setProjectUpdatedAt(savedProject.updated_at);
+            setLastSyncedCode(savedProject.code);
+            lastSyncedPromptRef.current = savedProject.prompt;
+            lastSyncedTitleRef.current = savedProject.title;
+            lastSyncedMessagesRef.current = JSON.stringify(savedProject.messages);
+          } catch (saveError) {
+            toast({
+              title: "Chat save failed",
+              description: saveError instanceof Error
+                ? saveError.message
+                : "The failed response could not be saved to this project.",
+              variant: "destructive",
+            });
+          }
+        }
 
         toast({
           title: wasAborted ? "Response stopped" : "Chat response failed",
@@ -3500,7 +3615,7 @@ setMessages((current) => {
   return nextMessages;
 });
          } finally {
-      if (!durableQueueAcceptedRef.current) {
+      if (requestSequence === requestSequenceRef.current && !durableQueueAcceptedRef.current) {
         setIsChatThinking(false);
        abortRef.current = null;
 activeRequestModeRef.current = null;
@@ -3544,8 +3659,10 @@ const userId = session?.user.id;
   if (!userId) return;
 
   try {
-    const activeJob = await loadLatestActiveBuildJob(userId);
-    if (!activeJob) return;
+    const activeJob = projectId
+      ? await loadLatestBuildJob(projectId, userId)
+      : await loadLatestActiveBuildJob(userId);
+    if (!activeJob || !["queued", "running", "retrying"].includes(activeJob.status)) return;
 
     const { data, error } = await supabase.rpc(
       "cancel_appigen_build_job",
@@ -3580,32 +3697,55 @@ const userId = session?.user.id;
     }
   };
      const newProject = async () => {
+    if (newProjectInFlightRef.current) return;
+    newProjectInFlightRef.current = true;
     const userId = session?.user.id;
 
     try {
       let savedProjectId = projectId;
 
-      // Preserve the current project and its complete conversation first.
+      const workspaceToPreserve = captureStudioWorkspaceSnapshot();
+      if (!openedSavedProjectRef.current) {
+        studioWorkspaceSnapshotRef.current = workspaceToPreserve;
+      }
       const preservedCode =
-        workingCode ?? lastCode ?? partialBuildRef.current?.code ?? "";
+        workspaceToPreserve.workingCode ??
+        workspaceToPreserve.lastCode ??
+        workspaceToPreserve.partialBuild?.code ??
+        "";
+      const hasMeaningfulWork = hasMeaningfulStudioWork({
+        prompt: workspaceToPreserve.prompt,
+        code: preservedCode,
+        messages: workspaceToPreserve.messages,
+        hasUserContent: workspaceToPreserve.titleManuallyEdited,
+        hasActiveBuild:
+          workspaceToPreserve.isBuilding ||
+          workspaceToPreserve.isGeneratingApp ||
+          workspaceToPreserve.durableQueueAccepted ||
+          Boolean(workspaceToPreserve.partialBuild),
+      });
+      const hasProjectContent = Boolean(workspaceToPreserve.projectId || hasMeaningfulWork);
 
-      const hasProjectContent = Boolean(
-        projectId ||
-        prompt.trim() ||
-        messages.length ||
-        preservedCode.trim()
-      );
+      if (hasMeaningfulWork && !userId) {
+        throw new Error("Sign in to save this workspace before starting a new project.");
+      }
+
+      if (abortRef.current && !durableQueueAcceptedRef.current) {
+        requestSequenceRef.current += 1;
+        abortRef.current.abort();
+        abortRef.current = null;
+        activeRequestModeRef.current = null;
+        setIsBuilding(false);
+        setIsGeneratingApp(false);
+        setIsChatThinking(false);
+      }
 
       if (userId && hasProjectContent) {
-        savedProjectId = await persistProject({
-          projectId,
-          userId,
-          title: projectTitle,
-          prompt,
-          code: preservedCode,
-          messages,
-          expectedUpdatedAt: projectUpdatedAt ?? undefined,
-        });
+        await persistWorkspaceSnapshot(workspaceToPreserve);
+        savedProjectId = workspaceToPreserve.projectId;
+        if (!savedProjectId) {
+          throw new Error("The current workspace could not be saved.");
+        }
 
         // Pause only the build belonging to this project.
       const latestJob = await loadLatestBuildJob(savedProjectId, userId);
@@ -3629,9 +3769,9 @@ if (latestJob) {
   if (pausedJob.status === "paused") {
     await saveBuildCheckpoint(pausedJob.id, userId, {
       workingCode: preservedCode,
-      buildFiles,
-      buildTimeline,
-      currentStage: progressStage,
+      buildFiles: workspaceToPreserve.buildFiles,
+      buildTimeline: workspaceToPreserve.buildTimeline,
+      currentStage: workspaceToPreserve.progressStage,
     });
   }
 }
@@ -3653,6 +3793,15 @@ if (latestJob) {
       abortRef.current = null;
       activeRequestModeRef.current = null;
       durableQueueAcceptedRef.current = false;
+      requestSequenceRef.current += 1;
+      projectSelectionRequestRef.current += 1;
+      pendingSavedProjectRef.current = null;
+      deferredSelectedProjectBuildRef.current = false;
+      pendingBuildPromptRef.current = null;
+      studioWorkspaceSnapshotRef.current = null;
+      openedSavedProjectRef.current = false;
+      setViewedSavedProject(null);
+      setResumePendingProjectBuild(false);
 
       if (chatKey === "local:current") clearLocalVersions(chatKey);
 
@@ -3673,6 +3822,7 @@ if (latestJob) {
 
       setProjectTitle("Untitled Project");
       setTitleManuallyEdited(false);
+      setProjectThumbnail(null);
       setPrompt("");
       setLastCode(null);
       setWorkingCode(null);
@@ -3695,6 +3845,10 @@ if (latestJob) {
       setView("studio");
       setSidebarActiveView("studio");
       setMobileStudioTab("chat");
+      setSidebarPinned(true);
+      setSidebarHidden(false);
+      setSidebarOverlayOpen(false);
+      setMobileSidebarOpen(false);
 
       discardProjectDraft();
     } catch (error) {
@@ -3706,6 +3860,8 @@ if (latestJob) {
             : "Your current project is still open. Please try again.",
         variant: "destructive",
       });
+    } finally {
+      newProjectInFlightRef.current = false;
     }
   };
   const snapshotCode = async (code: string | null, action: string) => {
@@ -3983,6 +4139,150 @@ if (latestJob) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasAppWorkspace, sidebarHidden]);
+const openSavedProject = async (selected: { id: string }) => {
+  if (!session?.user.id) {
+    toast({
+      title: "Sign in required",
+      description: "Sign in to open your saved project.",
+      variant: "destructive",
+    });
+    return;
+  }
+
+  const requestId = ++projectSelectionRequestRef.current;
+  void (async () => {
+    try {
+      const userId = session.user.id;
+      const workspaceToPreserve = captureStudioWorkspaceSnapshot();
+
+      if (!openedSavedProjectRef.current) {
+        studioWorkspaceSnapshotRef.current = workspaceToPreserve;
+      }
+
+      if (abortRef.current && !durableQueueAcceptedRef.current) {
+        requestSequenceRef.current += 1;
+        abortRef.current.abort();
+        abortRef.current = null;
+        activeRequestModeRef.current = null;
+        setIsBuilding(false);
+        setIsGeneratingApp(false);
+        setIsChatThinking(false);
+      }
+
+      await persistWorkspaceSnapshot(workspaceToPreserve);
+      if (requestId !== projectSelectionRequestRef.current) return;
+
+      const [project, projectVersions, latestJob] = await Promise.all([
+        loadProject(selected.id, userId),
+        loadProjectVersions(selected.id, userId),
+        loadLatestBuildJob(selected.id, userId),
+      ]);
+      if (requestId !== projectSelectionRequestRef.current) return;
+
+      const activeJob =
+        latestJob &&
+        ["paused", "queued", "running", "retrying"].includes(latestJob.status)
+          ? latestJob
+          : null;
+
+      await saveStudioSession({
+        userId,
+        projectId: project.id,
+        title: project.title,
+        prompt: project.prompt,
+        messages: project.messages,
+        activeBuildJobId:
+          activeJob && ["queued", "running", "retrying"].includes(activeJob.status)
+            ? activeJob.id
+            : null,
+      });
+      if (requestId !== projectSelectionRequestRef.current) return;
+
+      requestSequenceRef.current += 1;
+      if (!durableQueueAcceptedRef.current) {
+        abortRef.current?.abort();
+        abortRef.current = null;
+        activeRequestModeRef.current = null;
+      }
+
+      openedSavedProjectRef.current = true;
+      pendingSavedProjectRef.current = {
+        project,
+        versions: projectVersions,
+        activeJob,
+        selectionId: requestId,
+      };
+
+      setProjectId(project.id);
+      setProjectUpdatedAt(project.updated_at);
+      setProjectTitle(project.title);
+      setTitleManuallyEdited(true);
+      setPrompt(project.prompt || "");
+      setLastCode(project.code || "");
+      setLastSyncedCode(project.code || "");
+      setWorkingCode(activeJob?.working_code || project.code || "");
+      setDoc(buildDocFromPrompt(project.prompt || "", project.code || ""));
+      setMessages(project.messages || []);
+      setVersions(projectVersions);
+      setQualityState(emptyQualityState());
+      setChangeBaseCode(null);
+
+      lastSyncedPromptRef.current = project.prompt || "";
+      lastSyncedTitleRef.current = project.title;
+      lastSyncedMessagesRef.current = JSON.stringify(project.messages || []);
+
+      const restoredFiles = Array.isArray(activeJob?.build_files)
+        ? activeJob.build_files as unknown as BuildFileProgress[]
+        : [];
+      const restoredTimeline = Array.isArray(activeJob?.build_timeline)
+        ? activeJob.build_timeline as unknown as string[]
+        : [];
+      buildFilesRef.current = restoredFiles;
+      buildTimelineRef.current = restoredTimeline;
+      setBuildFiles(restoredFiles);
+      setBuildTimeline(restoredTimeline);
+
+      const jobRunning = Boolean(
+        activeJob &&
+        ["queued", "running", "retrying"].includes(activeJob.status),
+      );
+      setProgressStage(activeJob?.current_stage || "Planning");
+      setActivityStartedAt(activeJob ? Date.parse(activeJob.created_at) : undefined);
+      setActivityExplanation(undefined);
+      setIsBuilding(jobRunning);
+      setIsGeneratingApp(jobRunning);
+      setIsChatThinking(false);
+      partialBuildRef.current = null;
+      durableQueueAcceptedRef.current = jobRunning;
+      setMobileStudioTab(
+        activeJob || hasGeneratedAppSource(project.code) ? "preview" : "chat",
+      );
+
+      setViewedSavedProject({
+        project,
+        versions: projectVersions,
+        activeJob,
+      });
+      setView("studio");
+      setSidebarActiveView("studio");
+      setSidebarPinned(true);
+      setSidebarHidden(false);
+      setSidebarOverlayOpen(false);
+      setMobileSidebarOpen(false);
+    } catch (error) {
+      if (requestId !== projectSelectionRequestRef.current) return;
+      toast({
+        title: "Could not open project",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Please retry after checking your connection.",
+        variant: "destructive",
+      });
+    }
+  })();
+};
+
 const showStudioWorkspace =
   view === "studio" || Boolean(viewedSavedProject);
   if (!authReady || (user && accountProjectLoading)) {
@@ -4313,167 +4613,11 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
 
 <div className={view === "apps" && !viewedSavedProject ? "flex min-h-0 flex-1 flex-col" : "hidden"}>              <MyAppsPage
                 onNavigate={navigateView}
-onViewProject={(p) => {
-  if (!session?.user.id) {
-    toast({
-      title: "Sign in required",
-      description: "Sign in to view your saved project.",
-      variant: "destructive",
-    });
-    return;
-  }
-
-  void (async () => {
-    try {
-      const userId = session.user.id;
-
-      const [project, projectVersions, latestJob] = await Promise.all([
-        loadProject(p.id, userId),
-        loadProjectVersions(p.id, userId),
-        loadLatestBuildJob(p.id, userId),
-      ]);
-
-      const activeJob =
-        latestJob &&
-        ["paused", "queued", "running", "retrying"].includes(latestJob.status)
-          ? latestJob
-          : null;
-
-      // Preserve the current Studio workspace before loading this project.
-      if (!studioWorkspaceSnapshotRef.current) {
-        saveStudioWorkspaceSnapshot();
-      }
-
-      openedSavedProjectRef.current = true;
-      pendingSavedProjectRef.current = {
-        project,
-        versions: projectVersions,
-        activeJob,
-      };
-
-      // Load the saved project into the existing Studio state.
-      setProjectId(project.id);
-      setProjectUpdatedAt(project.updated_at);
-      setProjectTitle(project.title);
-      setTitleManuallyEdited(true);
-setPrompt(project.prompt || "");
-setLastCode(project.code || "");
-setLastSyncedCode(project.code || "");
-setWorkingCode(activeJob?.working_code || project.code || "");
-    setDoc(buildDocFromPrompt(project.prompt || "", project.code || ""));
-      setMessages(project.messages || []);
-      setVersions(projectVersions);
-      setQualityState(emptyQualityState());
-      setChangeBaseCode(null);
-
-      lastSyncedPromptRef.current = project.prompt || "";
-      lastSyncedTitleRef.current = project.title;
-     
-      lastSyncedMessagesRef.current = JSON.stringify(project.messages || []);
-
-      const restoredFiles = Array.isArray(activeJob?.build_files)
-        ? activeJob.build_files as unknown as BuildFileProgress[]
-        : [];
-
-      const restoredTimeline = Array.isArray(activeJob?.build_timeline)
-        ? activeJob.build_timeline as unknown as string[]
-        : [];
-
-      buildFilesRef.current = restoredFiles;
-      buildTimelineRef.current = restoredTimeline;
-      setBuildFiles(restoredFiles);
-      setBuildTimeline(restoredTimeline);
-
-      const jobRunning = Boolean(
-        activeJob &&
-        ["queued", "running", "retrying"].includes(activeJob.status),
-      );
-
-      setProgressStage(activeJob?.current_stage || "Planning");
-      setActivityStartedAt(
-        activeJob ? Date.parse(activeJob.created_at) : undefined,
-      );
-      setActivityExplanation(undefined);
-      setIsBuilding(jobRunning);
-      setIsGeneratingApp(jobRunning);
-      setIsChatThinking(false);
-
-      partialBuildRef.current = null;
-      durableQueueAcceptedRef.current = Boolean(activeJob);
-
-      setMobileStudioTab(
-        activeJob || hasGeneratedAppSource(project.code)
-          ? "preview"
-          : "chat",
-      );
-
-      setViewedSavedProject({
-        project,
-        versions: projectVersions,
-        activeJob,
-      });
-    } catch (error) {
-      openedSavedProjectRef.current = false;
-      pendingSavedProjectRef.current = null;
-
-      toast({
-        title: "Could not open project",
-        description:
-          error instanceof Error
-            ? error.message
-            : "Please retry after checking your connection.",
-        variant: "destructive",
-      });
-    }
-  })();
-}}      onOpenSignIn={() => setAuthOpen(true)}
+                onNewProject={() => void newProject()}
+onViewProject={openSavedProject}
+                onOpenSignIn={() => setAuthOpen(true)}
                       
-onOpenProject={(p) => {
-  if (!session?.user.id) {
-    toast({
-      title: "Sign in required",
-      description: "Sign in to open your saved project.",
-      variant: "destructive",
-    });
-    return;
-  }
-
-  void (async () => {
-    try {
-      const userId = session.user.id;
-      const project = await loadProject(p.id, userId);
-      const projectVersions = await loadProjectVersions(p.id, userId);
-      const latestJob = await loadLatestBuildJob(project.id, userId);
-
-      const activeJob =
-        latestJob &&
-        ["paused", "queued", "running", "retrying"].includes(latestJob.status)
-          ? latestJob
-          : null;
-
-      pendingSavedProjectRef.current = {
-        project,
-        versions: projectVersions,
-        activeJob,
-      };
-
-      toast({
-        title: "Project selected",
-        description: `${project.title} — Studio workspace abhi unchanged hai. Build prompt submit karne par project activate hoga.`,
-      });
-    } catch (error) {
-      toast({
-        title: "Couldn't select project",
-        description:
-          error instanceof Error
-            ? error.message
-            : "Please retry after checking your connection.",
-        variant: "destructive",
-      });
-    }
-  })();
-}}
-    
+onOpenProject={openSavedProject}
                    />
   </div>
 {view === "templates" && (

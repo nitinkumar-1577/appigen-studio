@@ -75,6 +75,41 @@ describe("MyAppsPage account visibility", () => {
     expect(screen.getByText(/in the studio to generate your first app/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start a project" })).toBeInTheDocument();
   });
+
+  it("uses the clean New Project action from the My Apps header", async () => {
+    const onNewProject = vi.fn();
+
+    render(
+      <MyAppsPage
+        onNavigate={vi.fn()}
+        onNewProject={onNewProject}
+        onOpenSignIn={vi.fn()}
+      />,
+    );
+    await screen.findByText("User A app");
+
+    fireEvent.click(screen.getByRole("button", { name: "New Project" }));
+
+    expect(onNewProject).toHaveBeenCalledOnce();
+  });
+
+  it("uses the clean New Project action from the empty state", async () => {
+    const onNewProject = vi.fn();
+    mocks.loadProjects.mockResolvedValue([]);
+
+    render(
+      <MyAppsPage
+        onNavigate={vi.fn()}
+        onNewProject={onNewProject}
+        onOpenSignIn={vi.fn()}
+      />,
+    );
+    await screen.findByText("No projects yet");
+
+    fireEvent.click(screen.getByRole("button", { name: "Start a project" }));
+
+    expect(onNewProject).toHaveBeenCalledOnce();
+  });
 it("displays the saved project thumbnail in its preview card", async () => {
   mocks.loadProjects.mockResolvedValue([
     {

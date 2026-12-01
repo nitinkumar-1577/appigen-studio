@@ -134,6 +134,38 @@ describe("project repository account ownership", () => {
     );
   });
 
+  it("retries a keyed project create without duplicating an already-created row", async () => {
+    const insertQuery = createQuery({ data: null, error: new Error("duplicate key") });
+    const existingQuery = createQuery({
+      data: {
+        id: "stable-project",
+        title: "New app",
+        prompt: "Build an app",
+        code: "same",
+        messages: [],
+        deleted_at: null,
+      },
+      error: null,
+    });
+    mocks.from.mockReturnValueOnce(insertQuery).mockReturnValueOnce(existingQuery);
+
+    await expect(persistProject({
+      projectId: null,
+      createId: "stable-project",
+      userId: "user-a",
+      title: "New app",
+      prompt: "Build an app",
+      code: "same",
+      messages: [],
+    })).resolves.toBe("stable-project");
+
+    expect(insertQuery.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "stable-project", user_id: "user-a" }),
+    );
+    expect(existingQuery.eq).toHaveBeenCalledWith("id", "stable-project");
+    expect(existingQuery.eq).toHaveBeenCalledWith("user_id", "user-a");
+  });
+
   it("soft-deletes only the active account's project", async () => {
     const query = createQuery({ data: { id: "project-a" }, error: null });
     mocks.from.mockReturnValue(query);
@@ -186,7 +218,18 @@ describe("project repository account ownership", () => {
     });
     mocks.from.mockReturnValue(query);
 
-    await expect(loadProjectMemory("project-a", "user-a")).resolves.toEqual(memory);
+    await expect(loadProjectMemory("project-a", "user-a")).resolves.toMatchObject({
+      projectId: "project-a",
+      projectKey: "project-a",
+      requirements: ["Keep sidebar"],
+      title: "Untitled Project",
+      architectureSummary: "",
+      keyModules: [],
+      decisions: [],
+      changeHistory: [],
+      conflicts: [],
+      clarifications: [],
+    });
 
     expect(query.select).toHaveBeenCalledWith("project_memory");
     expect(query.eq).toHaveBeenCalledWith("id", "project-a");
@@ -210,7 +253,13 @@ describe("project repository account ownership", () => {
     ).resolves.toBeUndefined();
 
     expect(query.update).toHaveBeenCalledWith({
-      project_memory: memory,
+      project_memory: expect.objectContaining({
+        projectId: "project-a",
+        projectKey: "project-a",
+        requirements: ["Keep sidebar"],
+        decisions: [],
+        changeHistory: [],
+      }),
     });
     expect(query.eq).toHaveBeenCalledWith("id", "project-a");
     expect(query.eq).toHaveBeenCalledWith("user_id", "user-a");

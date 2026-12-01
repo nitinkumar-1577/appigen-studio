@@ -4,6 +4,15 @@ import { impactedFiles, rankFilesForIntent, understandProject, type ProjectUnder
 export type BuildFileStatus = "queued" | "generating" | "completed" | "validating" | "failed" | "retrying";
 export interface BuildFileProgress { path: string; purpose: string; status: BuildFileStatus; error?: string }
 
+export const shouldAppendPromptToActiveBuild = (
+  questionMode: boolean,
+  currentProjectId: string | null,
+  activeJobProjectId: string,
+) =>
+  !questionMode &&
+  Boolean(currentProjectId) &&
+  currentProjectId === activeJobProjectId;
+
 const SAFE_PROJECT_PATH = /^(src|public)\/(?!.*(?:^|\/)\.\.?\/)[A-Za-z0-9_./-]+\.(?:tsx?|jsx?|css|html|json|svg)$/;
 
 export function validateBuildFileResponse(value: unknown, expectedPath: string): { path: string; content: string; provider?: string } {

@@ -20,6 +20,7 @@ const projectRowsCache = new Map<string, ProjectRow[]>();
 const projectRowsInFlight = new Map<string, Promise<ProjectRow[]>>();
 interface MyAppsPageProps {
   onNavigate: (v: ViewKey) => void;
+  onNewProject?: () => void;
   onOpenSignIn: () => void;
   onOpenProject?: (p: ProjectRow) => void;
   onViewProject?: (p: ProjectRow) => void;
@@ -60,7 +61,7 @@ const hueFromString = (s: string) => {
   return h;
 };
 
-export const MyAppsPage = ({ onNavigate, onOpenSignIn, onOpenProject, onViewProject }: MyAppsPageProps) => {
+export const MyAppsPage = ({ onNavigate, onNewProject, onOpenSignIn, onOpenProject, onViewProject }: MyAppsPageProps) => {
   const { user, session } = useApp();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
@@ -236,7 +237,7 @@ const handleRename = async (id: string) => {
             </p>
           </div>
           <button
-            onClick={() => onNavigate("studio")}
+            onClick={() => onNewProject ? onNewProject() : onNavigate("studio")}
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-glow transition-smooth hover:brightness-110"
           >
             <Plus className="h-4 w-4" /> New Project
@@ -282,7 +283,7 @@ const handleRename = async (id: string) => {
             <Inbox className="h-8 w-8 text-muted-foreground" />
             <div className="font-display text-lg font-semibold">No projects yet</div>
             <p className="max-w-md text-sm text-muted-foreground">Hit <span className="font-semibold text-primary">Build</span> in the studio to generate your first app.</p>
-            <button onClick={() => onNavigate("studio")}
+            <button onClick={() => onNewProject ? onNewProject() : onNavigate("studio")}
               className="mt-2 inline-flex items-center gap-2 rounded-xl bg-gradient-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-glow hover:brightness-110">
               <Plus className="h-3.5 w-3.5" /> Start a project
             </button>

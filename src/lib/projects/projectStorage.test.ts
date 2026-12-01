@@ -128,3 +128,34 @@ describe("project draft persistence", () => {
     expect(readProjectMemory("p1")).toBeNull();
     expect(readProjectChangeRecords("p1")).toEqual([]);
   });
+
+describe("legacy project memory persistence", () => {
+  afterEach(() => localStorage.clear());
+
+  it("normalizes legacy local memory while preserving valid history", () => {
+    localStorage.setItem("appigen.project-memory.v1", JSON.stringify({
+      "legacy-project": {
+        projectId: "legacy-project",
+        projectKey: "legacy-project",
+        title: "Legacy project",
+        updatedAt: 50,
+        requirements: ["Keep the dashboard"],
+        decisions: [{ id: "d1", summary: "Use tabs", files: ["src/App.tsx"], prompt: "Add tabs", at: 40 }],
+        changeHistory: [{ prompt: "Add dashboard", summary: "Created dashboard", changed: ["src/App.tsx"], at: 45 }],
+      },
+    }));
+
+    const memory = readProjectMemory("legacy-project");
+
+    expect(memory).toMatchObject({
+      title: "Legacy project",
+      updatedAt: 50,
+      requirements: ["Keep the dashboard"],
+      conflicts: [],
+      clarifications: [],
+      keyModules: [],
+    });
+    expect(memory?.decisions[0]?.summary).toBe("Use tabs");
+    expect(memory?.changeHistory[0]?.summary).toBe("Created dashboard");
+  });
+});

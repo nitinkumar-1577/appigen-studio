@@ -11,6 +11,7 @@ import {
   type ChatMessage,
   type LocalProjectVersion,
 } from "./projectStorage";
+import { normalizeProjectMemory, type ProjectMemory } from "./projectMemory";
 
 export interface StoredProject {
   id: string;
@@ -239,6 +240,9 @@ export const loadProject = async (projectId: string, userId: string): Promise<St
     ...data,
     code: Object.keys(fileMap).length && !parsedCode ? formatFileMarkers(fileMap) : data.code,
     files,
+    project_memory: toJson(
+      normalizeProjectMemory(data.project_memory, data.id, data.id),
+    ),
     messages: Array.isArray(data.messages)
       ? (data.messages as unknown[]).filter((entry): entry is ChatMessage => {
         if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return false;
@@ -253,7 +257,7 @@ export const loadProject = async (projectId: string, userId: string): Promise<St
 export const loadProjectMemory = async (
   projectId: string,
   userId: string,
-): Promise<Json> => {
+): Promise<ProjectMemory> => {
   const { data, error } = await supabase
     .from("projects")
     .select("project_memory")
@@ -263,7 +267,11 @@ export const loadProjectMemory = async (
     .maybeSingle();
 
   if (error) throw error;
-  return data?.project_memory ?? {};
+  return normalizeProjectMemory(
+    data?.project_memory,
+    projectId,
+    projectId,
+  );
 };
 
 export const saveProjectMemory = async (
@@ -271,9 +279,14 @@ export const saveProjectMemory = async (
   userId: string,
   memory: unknown,
 ): Promise<void> => {
+  const normalizedMemory = normalizeProjectMemory(
+    memory,
+    projectId,
+    projectId,
+  );
   const { data, error } = await supabase
     .from("projects")
-    .update({ project_memory: toJson(memory) })
+    .update({ project_memory: toJson(normalizedMemory) })
     .eq("id", projectId)
     .eq("user_id", userId)
     .is("deleted_at", null)
@@ -402,6 +415,7 @@ export const renameProject = async (projectId: string, userId: string, title: st
 
 export const persistProject = async (input: {
   projectId: string | null;
+  createId?: string;
   userId: string;
   title: string;
   prompt: string;
@@ -409,7 +423,7 @@ export const persistProject = async (input: {
   messages: ChatMessage[];
   expectedUpdatedAt?: string;
 }): Promise<string> => {
-  const targetId = input.projectId ?? crypto.randomUUID();
+  const targetId = input.projectId ?? input.createId ?? crypto.randomUUID();
   const values = {
     title: input.title,
     prompt: input.prompt,
@@ -470,6 +484,32 @@ export const persistProject = async (input: {
         .single();
       data = inserted.data;
       error = inserted.error;
+      if (error && input.createId) {
+        const existing = await supabase.from("projects")
+          .select("id, title, prompt, code, messages, deleted_at")
+          .eq("id", targetId)
+          .eq("user_id", input.userId)
+          .is("deleted_at", null)
+          .maybeSingle();
+        if (existing.error) throw existing.error;
+        const existingData = existing.data as {
+          id: string;
+          title: string;
+          prompt: string;
+          code: string;
+          messages: Json;
+          deleted_at: string | null;
+        } | null;
+        const sameContent = existingData &&
+          existingData.title === values.title &&
+          existingData.prompt === values.prompt &&
+          existingData.code === values.code &&
+          JSON.stringify(existingData.messages) === JSON.stringify(values.messages);
+        if (sameContent) {
+          data = { id: targetId };
+          error = null;
+        }
+      }
     }
     if (error) throw error;
     const pendingDraft = readProjectDraft();

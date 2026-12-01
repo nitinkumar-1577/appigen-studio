@@ -1,4 +1,5 @@
 import type { ProjectMemory } from "./projectMemory";
+import { normalizeProjectMemory } from "./projectMemory";
 import type { ChangeRecord } from "./changeTracking";
 import type { BuildActivity, BuildActivityEvent } from "./conversationActivity";
 
@@ -58,6 +59,9 @@ const VERSION_KEY = "appigen.project-versions.v1";
 const CHAT_KEY = "appigen.project-chats.v1";
 const MEMORY_KEY = "appigen.project-memory.v1";
 const CHANGES_KEY = "appigen.project-changes.v1";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -142,15 +146,26 @@ export function writeProjectMessages(projectKey: string, messages: ChatMessage[]
 }
 
 export function readProjectMemory(projectKey: string): ProjectMemory | null {
-  const all = readJson<Record<string, ProjectMemory>>(MEMORY_KEY, {});
+  const all = readJson<unknown>(MEMORY_KEY, {});
+  if (!isRecord(all)) return null;
   const memory = all[projectKey];
-  return memory && memory.projectKey === projectKey ? memory : null;
+  if (!isRecord(memory)) return null;
+  const storedProjectKey = memory.projectKey;
+  if (typeof storedProjectKey === "string" && storedProjectKey !== projectKey) {
+    return null;
+  }
+  return normalizeProjectMemory(memory, projectKey);
 }
 
 export function writeProjectMemory(projectKey: string, memory: ProjectMemory) {
   try {
-    const all = readJson<Record<string, ProjectMemory>>(MEMORY_KEY, {});
-    all[projectKey] = { ...memory, projectKey, updatedAt: Date.now() };
+    const stored = readJson<unknown>(MEMORY_KEY, {});
+    if (!isRecord(stored)) return;
+    const all = stored;
+    all[projectKey] = {
+      ...normalizeProjectMemory(memory, projectKey),
+      updatedAt: Date.now(),
+    };
     localStorage.setItem(MEMORY_KEY, JSON.stringify(all));
   } catch {
     // Project memory is best-effort and remains available in memory for the current session.
