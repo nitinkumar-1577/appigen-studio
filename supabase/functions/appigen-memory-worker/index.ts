@@ -51,7 +51,8 @@ async function indexConversation(job: Json, userId: string, projectId: string | 
       content: message.content,
       message_timestamp: message.timestamp,
       source_hash: string(payload.source_hash),
-source_metadata: { title: string(source.title), message_id_is_synthetic: message.syntheticId },    }));
+source_metadata: { title: string(source.title), message_id_is_synthetic: message.syntheticId },  
+    }));
     const { error } = await supabase.from("appigen_memory_messages").upsert(rows, {
       onConflict: "user_id,source_table,source_record_id,message_ordinal",
     });
