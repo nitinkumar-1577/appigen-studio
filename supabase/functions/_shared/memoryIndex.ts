@@ -71,10 +71,10 @@ export function buildProjectInventory(input: {
   ].join("\n");
   return { inventory, summary, files };
 }
-
 export function normalizeIndexedMessages(value: unknown): Array<{
   ordinal: number;
   id: string;
+  syntheticId: boolean;
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   timestamp: string | null;
@@ -85,15 +85,26 @@ export function normalizeIndexedMessages(value: unknown): Array<{
     const message = item as IndexedMessage;
     if (typeof message.content !== "string" || !message.content.trim() || message.kind === "activity" || message.superseded === true) return [];
     if (!["user", "assistant", "system", "tool"].includes(String(message.role))) return [];
+
     const timestamp = typeof message.timestamp === "number" && Number.isFinite(message.timestamp)
       ? new Date(message.timestamp).toISOString()
       : typeof message.timestamp === "string" && Number.isFinite(Date.parse(message.timestamp))
         ? new Date(message.timestamp).toISOString()
         : null;
-    const stableId = typeof message.id === "string" && message.id.trim()
-      ? message.id.trim()
+
+    const hasSourceId = typeof message.id === "string" && message.id.trim().length > 0;
+    const stableId = hasSourceId
+      ? (message.id as string).trim()
       : `${timestamp ?? "undated"}:${index + 1}`;
-    return [{ ordinal: index + 1, id: stableId, role: message.role as "user" | "assistant" | "system" | "tool", content: message.content, timestamp }];
+
+    return [{
+      ordinal: index + 1,
+      id: stableId,
+      syntheticId: !hasSourceId,
+      role: message.role as "user" | "assistant" | "system" | "tool",
+      content: message.content,
+      timestamp,
+    }];
   });
 }
 
