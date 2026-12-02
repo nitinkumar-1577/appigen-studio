@@ -148,6 +148,30 @@ type AppigenRuntimeTables = {
     { id: string; user_id: string; conversation_key: string; project_id: string | null; source_table: "projects" | "studio_sessions"; source_record_id: string; source_message_id: string; message_ordinal: number; role: "user" | "assistant" | "system" | "tool"; content: string; message_timestamp: string | null; source_hash: string; source_metadata: Json; indexed_at: string },
     { id?: string; user_id: string; conversation_key: string; project_id?: string | null; source_table: "projects" | "studio_sessions"; source_record_id: string; source_message_id: string; message_ordinal: number; role: "user" | "assistant" | "system" | "tool"; content: string; message_timestamp?: string | null; source_hash: string; source_metadata?: Json; indexed_at?: string }
   >;
+  
+  appigen_memory_embeddings: RuntimeTable<
+    {
+      id: string;
+      message_id: string;
+      user_id: string;
+      model_key: string;
+      source_hash: string;
+      embedding: string;
+      created_at: string;
+      updated_at: string;
+    },
+    {
+      id?: string;
+      message_id: string;
+      user_id: string;
+      model_key: string;
+      source_hash: string;
+      embedding: string;
+      created_at?: string;
+      updated_at?: string;
+    }
+  >;
+
   appigen_conversation_summaries: RuntimeTable<
     { id: string; user_id: string; conversation_key: string; project_id: string | null; summary: string; key_decisions: Json; unresolved_items: Json; referenced_entities: Json; source_message_count: number; source_watermark: string | null; summary_version: number; created_at: string; updated_at: string },
     { id?: string; user_id: string; conversation_key: string; project_id?: string | null; summary?: string; key_decisions?: Json; unresolved_items?: Json; referenced_entities?: Json; source_message_count?: number; source_watermark?: string | null; summary_version?: number; created_at?: string; updated_at?: string }
@@ -183,6 +207,51 @@ type AppigenRuntimeFunctions = {
     Args: { p_job_id: string; p_prompt: string; p_messages: Json };
     Returns: Json;
   };
+  
+  get_appigen_memory_embedding_batch: {
+    Args: { p_model_key?: string; p_limit?: number };
+    Returns: Array<{
+      message_id: string;
+      source_hash: string;
+      content: string;
+      role: string;
+      project_id: string | null;
+      conversation_key: string;
+      message_timestamp: string | null;
+      source_message_id: string;
+    }>;
+  };
+  upsert_appigen_memory_embedding: {
+    Args: {
+      p_message_id: string;
+      p_source_hash: string;
+      p_model_key: string;
+      p_embedding: string;
+    };
+    Returns: undefined;
+  };
+  search_appigen_memory_embeddings: {
+    Args: {
+      p_query_embedding: string;
+      p_project_id: string | null;
+      p_limit: number;
+      p_model_key: string;
+    };
+    Returns: Array<{
+      message_id: string;
+      project_id: string | null;
+      conversation_key: string;
+      source_table: string;
+      source_record_id: string;
+      source_message_id: string;
+      message_ordinal: number;
+      role: string;
+      content: string;
+      message_timestamp: string | null;
+      similarity: number;
+    }>;
+  };
+
   search_appigen_memory_messages: {
     Args: { p_query: string; p_project_id: string | null; p_limit: number };
     Returns: Array<{ id: string; project_id: string | null; conversation_key: string; role: string; content: string; message_timestamp: string | null; source_table: string; source_message_id: string; relevance: number }>;
