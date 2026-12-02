@@ -4,6 +4,35 @@ import { impactedFiles, rankFilesForIntent, understandProject, type ProjectUnder
 export type BuildFileStatus = "queued" | "generating" | "completed" | "validating" | "failed" | "retrying";
 export interface BuildFileProgress { path: string; purpose: string; status: BuildFileStatus; error?: string }
 
+export interface BuildJobRevision {
+  id: string;
+  user_id: string;
+  project_id: string;
+  status: string;
+  updated_at: string;
+}
+
+export function isNewerBuildJobRevision(
+  current: BuildJobRevision,
+  incoming: BuildJobRevision,
+): boolean {
+  if (
+    current.id !== incoming.id ||
+    current.user_id !== incoming.user_id ||
+    current.project_id !== incoming.project_id
+  ) {
+    return false;
+  }
+
+  const currentTime = Date.parse(current.updated_at);
+  const incomingTime = Date.parse(incoming.updated_at);
+  return (
+    Number.isFinite(currentTime) &&
+    Number.isFinite(incomingTime) &&
+    incomingTime > currentTime
+  );
+}
+
 export function normalizeBuildFileProgress(value: unknown): BuildFileProgress[] {
   if (!Array.isArray(value)) return [];
   const validStatuses: BuildFileStatus[] = [

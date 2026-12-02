@@ -34,6 +34,17 @@ function isNegativeConversation(prompt?: string): boolean {
 
   return hasNegation && !hasExplicitAction;
 }
+
+function explicitlyDeclinesProjectChange(prompt?: string): boolean {
+  if (!prompt?.trim()) return false;
+  const text = prompt.trim().toLowerCase();
+  return (
+    /\b(?:don't|dont|do not|never)\s+(?:(?:want|need)\s+(?:(?:you\s+)?to\s+)?)?(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch)\b/i.test(text) ||
+    /\b(?:mat|abhi nahi|not yet)\b.{0,24}\b(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch|banao|bana|bnao|banado)\b/i.test(text) ||
+    /\b(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch)\b.{0,24}\b(?:mat|nahi|nhi)\s+(?:karo|karna|krna|do|dijiye|please)\b/i.test(text)
+  );
+}
+
 export function shouldAllowResolvedBuild(
   localIntent: IntentAnalysis,
   aiResult: {
@@ -55,6 +66,7 @@ export function shouldAllowResolvedBuild(
 
   return (
     !isNegativeConversation(prompt) &&
+    !explicitlyDeclinesProjectChange(prompt) &&
     aiResult.shouldBuild &&
     buildIntents.includes(aiResult.intent) &&
     !aiResult.isQuestion &&
@@ -203,12 +215,19 @@ export function normalizeConversationSearchTerm(term: string): string {
   .replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 }
 const QUESTION_CUES = /^(?:\s*(?:why|how|what|where|which|when|who|can|could|would|should|is|are|do|does|did|will|explain|tell me|show me|describe|help me understand)\b)|\b(kya|kyu|kyun|kaise|kese|kaisa|kaisi|kab|kahan|kaun|batao|bata|btao|samjhao|samjha|samajh|smajh|samjh|explain karo|bata do|kaam kaise|kaise kaam|kese kaam)\b|[?？]\s*$|क्या|क्यों|कैसे|कैसा|कैसी|कब|कहाँ|कौन|बताओ|समझाओ/i;
-const EXPLICIT_BUILD = /\b(build|create|generate|develop|scaffold|implement|code|make me|make a|create a|build a|develop a|start building|app bana|website bana|project bana|app banao|bana do|banado|bnao|bna do|bana ke do|create kar do|implement kar do|add kar do|add kr do|add krdo|feature bana|login bana|system bana|page bana)\b|ऐप बनाओ|बना दो|बनाइए|तैयार करो|इम्प्लीमेंट करो|जोड़ दो|लागू करो/i;
-const EDIT_FOLLOWUP = /\b(add|change|update|modify|edit|fix|remove|delete|replace|adjust|improve|refine|polish|refactor|rename|move|integrate|include|also add|now add|abhi|isme|is mein|is me|usko|usme|isko|isey|ise|pehle wala|ye|yahan|wahan|button|page|feature|login|signup|auth|design|color|theme|layout|responsive|bug|error|issue|crash|not working|working nahi|nahi ho raha|nhi ho raha|theek karo|thik karo|sahi karo|kr do|krdo|kar do|kardo)\b|ठीक करो|बदल दो|जोड़ दो|हटा दो|सुधारो|डिज़ाइन/i;
+const EXPLICIT_BUILD = /\b(build|create|generate|develop|scaffold|implement|code|make me|make a|create a|build a|develop a|start building|app bana|website bana|project bana|app banao|bana do|banao|banado|bnao|bna do|bana ke do|create kar do|implement kar do|add kar do|add kr do|add krdo|feature bana|login bana|system bana|page bana)\b|बनाओ|बना दो|बनाइए|तैयार करो|इम्प्लीमेंट करो|जोड़ दो|लागू करो/i;
+const EDIT_FOLLOWUP = /\b(add|change|update|modify|edit|fix|remove|delete|replace|adjust|improve|refine|polish|refactor|rename|move|integrate|include|also add|now add|make\s+(?:it|this|the|my)|abhi|isme|is mein|is me|usko|usme|isko|isey|ise|pehle wala|ye|yahan|wahan|button|page|feature|login|signup|auth|design|color|theme|layout|responsive|bug|error|issue|crash|not working|working nahi|nahi ho raha|nhi ho raha|theek karo|thik karo|sahi karo|kr do|krdo|kar do|kardo)\b|ठीक करो|बदल दो|जोड़ दो|हटा दो|सुधारो|डिज़ाइन/i;
 const PLANNING_DISCUSS = /\b(kya-kya|kya kya|suggest|idea|plan|scope|options?|ho sakta hai|possible|should i|recommend|soch raha|discuss|charcha|batao kya)\b|बताओ क्या|क्या-क्या|सुझाव|योजना/i;
 const UNDO_REVERT = /\b(undo|revert|rollback|roll back|go back|restore|previous version|pehle jaisa|wapis|wapas|hata do last|pichla)\b|वापस|पिछला|रिवर्ट/i;
 const BUG_REPORT = /\b(bug|error|issue|broken|crash|not working|doesn'?t work|fails?|failing|glitch|problem|kuch nahi ho raha|click par|galat hai|theek karo|thik karo)\b|काम नहीं|गलत|दिक्कत|एरर/i;
 const NEW_APP_EXPLICIT = /^(?:please\s+)?(?:start\s+(?:a\s+)?new\s+app|start\s+from\s+scratch|create\s+a\s+brand[-\s]?new\s+project|create\s+a\s+separate\s+website)\b|(?:naya app|nayi website|bilkul naya|scratch se)\b/i;
+const APP_REQUEST_NOUN = /\b(?:app|application|web ?site|websit|site|system|portal|dashboard|platform|landing page|store|shop|portfolio)\b/i;
+const IMPLICIT_APP_REQUEST =
+  /\b(?:i need|i want|we need|we want|mujhe|muje|mere liye|humko|hume)\b.{0,100}\b(?:app|application|web ?site|websit|site|system|portal|dashboard|platform|landing page|store|shop|portfolio)\b.{0,60}\b(?:need|want|like|chahiye|chiye|banana|banani|bnani|banaani)\b|\b(?:i need|i want|we need|we want)\b.{0,40}\b(?:app|application|web ?site|websit|site|system|portal|dashboard|platform|landing page|store|shop|portfolio)\b|\b(?:ek|aik)\b.{0,40}\b(?:app|application|web ?site|websit|site|system|portal|dashboard|platform|landing page|store|shop|portfolio)\b.{0,60}\b(?:bana|bna|banani|bnani|banaani|chahiye|chiye)\b|\b(?:app|application|web ?site|websit|site|system|portal|dashboard|platform|landing page|store|shop|portfolio)\b.{0,60}\b(?:chahiye|chiye|banana|banani|bnani|banaani)\b/i;
+const CONTEXTUAL_CORRECTION =
+  /\b(?:no|nahi|nhi|nai)\b.{0,50}\b(?:i mean|i meant|mera matlab|mera mtlb|mera matlab tha|i meant to say)\b.{0,120}\b(?:login|signup|teacher|student|dashboard|page|button|feature|payment|search|filter|design|color|colour)\b/i;
+const CONTEXTUAL_REQUIREMENT =
+  /\b(?:login|signup|payment|search|filter|dashboard|report|notification|teacher|student|profile|checkout|booking|cart)\b.{0,30}\b(?:bhi|also)\b.{0,40}\b(?:hona chahiye|chahiye|chiye|should be|needs? to|must be|include|add)\b/i;
 const CLARIFY_SHORT = /^(?:hmm+|ok|okay|theek hai|haan|han|yes|no|nahi|sure|acha|accha|ठीक है|हाँ|नहीं)[.! ]*$/i;
 
 function isQuestionLike(text: string): boolean {
@@ -270,8 +289,21 @@ const responseLanguage = detectResponseLanguage(text, previousUserTexts);
   const contextualBuildConfirmation =
     confirmsSuggestedBuild && assistantOfferedBuild && priorHasAppContext;
 
-  const wantsBuild = EXPLICIT_BUILD.test(lower) || contextualBuildConfirmation;
-  const wantsEdit = EDIT_FOLLOWUP.test(lower);
+  const implicitAppRequest =
+    IMPLICIT_APP_REQUEST.test(lower) &&
+    APP_REQUEST_NOUN.test(lower) &&
+    !/\b(?:idea|ideas|plan|planning|learn|know|how would|how to)\b/i.test(lower);
+  const wantsBuild =
+    !explicitlyDeclinesProjectChange(lower) &&
+    (EXPLICIT_BUILD.test(lower) ||
+      contextualBuildConfirmation ||
+      (!isQuestion && implicitAppRequest));
+  const contextualExistingChange =
+    options.hasExistingProject &&
+    (CONTEXTUAL_CORRECTION.test(lower) || CONTEXTUAL_REQUIREMENT.test(lower));
+  const wantsEdit =
+    !explicitlyDeclinesProjectChange(lower) &&
+    (EDIT_FOLLOWUP.test(lower) || contextualExistingChange);
 
   const bug = BUG_REPORT.test(lower);
   const explicitNew = NEW_APP_EXPLICIT.test(lower);

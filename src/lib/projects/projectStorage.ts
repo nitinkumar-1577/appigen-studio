@@ -17,9 +17,70 @@ export type ChatMessage = {
   events?: BuildActivityEvent[];
   previewCode?: string;
   versionId?: string;
+  editedFromTimestamp?: number;
   feedback?: MessageFeedback;
   bookmarked?: boolean;
+  superseded?: boolean;
 };
+
+export type PromptHistoryAction = {
+  type: "edit" | "regenerate";
+  targetTimestamp: number;
+};
+
+export function preparePromptHistoryBranch(
+  messages: ChatMessage[],
+  action?: PromptHistoryAction | null,
+): {
+  branchStartIndex: number;
+  conversationMessages: ChatMessage[];
+  preservedMessages: ChatMessage[];
+  forceConversationOnly: boolean;
+} | null {
+  let branchStartIndex = -1;
+
+  if (action?.type === "edit") {
+    branchStartIndex = messages.findIndex(
+      (message) =>
+        message.role === "user" &&
+        message.timestamp === action.targetTimestamp,
+    );
+  } else if (action?.type === "regenerate") {
+    const responseIndex = messages.findIndex(
+      (message) =>
+        message.role === "assistant" &&
+        message.timestamp === action.targetTimestamp,
+    );
+    if (responseIndex >= 0) {
+      for (let index = responseIndex - 1; index >= 0; index--) {
+        if (messages[index].role === "user" && messages[index].kind !== "activity") {
+          branchStartIndex = index;
+          break;
+        }
+      }
+    }
+  }
+
+  if (action && branchStartIndex < 0) return null;
+
+  const conversationMessages = (branchStartIndex >= 0
+    ? messages.slice(0, branchStartIndex)
+    : messages
+  ).filter((message) => !message.superseded && message.kind !== "activity");
+
+  const preservedMessages = branchStartIndex >= 0
+    ? messages.map((message, index) =>
+        index >= branchStartIndex ? { ...message, superseded: true } : message,
+      )
+    : messages;
+
+  return {
+    branchStartIndex,
+    conversationMessages,
+    preservedMessages,
+    forceConversationOnly: action?.type === "regenerate",
+  };
+}
 
 
 export type LocalProjectDraft = {

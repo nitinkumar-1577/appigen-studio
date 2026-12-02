@@ -14,6 +14,7 @@ import {
   persistProject,
   saveStudioSession,
   saveProjectMemory,
+  subscribeToBuildJob,
   subscribeToStudioSession,
   StudioSessionConflictError,
 } from "./projectRepository";
@@ -308,6 +309,73 @@ describe("project repository account ownership", () => {
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith(newer));
     unsubscribe();
 
+    expect(mocks.removeChannel).toHaveBeenCalledWith(channel);
+  });
+
+  it("keeps build progress monotonic across duplicate, stale, and reconnect events", async () => {
+    const userId = "build-revision-user";
+    const projectId = "build-revision-project";
+    const running = {
+      id: "build-revision-job",
+      user_id: userId,
+      project_id: projectId,
+      status: "running",
+      updated_at: "2026-01-02T00:00:00.000Z",
+    };
+    const completed = {
+      ...running,
+      status: "completed",
+      updated_at: "2026-01-02T00:00:02.000Z",
+    };
+    const stale = {
+      ...running,
+      status: "running",
+      updated_at: "2026-01-02T00:00:01.000Z",
+    };
+    let changeListener:
+      | ((payload: { new: unknown }) => void)
+      | undefined;
+    let statusListener: ((status: string) => void) | undefined;
+    const channel = {
+      on: vi.fn(
+        (
+          _event: string,
+          _filter: unknown,
+          listener: (payload: { new: unknown }) => void,
+        ) => {
+        changeListener = listener;
+        return channel;
+        },
+      ),
+      subscribe: vi.fn((listener?: (status: string) => void) => {
+        statusListener = listener;
+        return channel;
+      }),
+    };
+    mocks.channel.mockReturnValue(channel);
+    const query = createQuery({ data: completed, error: null });
+    mocks.from.mockReturnValueOnce(query);
+    const onChange = vi.fn();
+
+    const unsubscribe = subscribeToBuildJob(projectId, userId, onChange);
+    changeListener?.({ new: running });
+    changeListener?.({ new: completed });
+    changeListener?.({ new: stale });
+
+    expect(onChange.mock.calls.map(([job]) => job.status)).toEqual([
+      "running",
+      "completed",
+      "completed",
+    ]);
+
+    statusListener?.("SUBSCRIBED");
+    await vi.waitFor(() =>
+      expect(onChange.mock.calls.at(-1)?.[0].status).toBe("completed"),
+    );
+    expect(query.eq).toHaveBeenCalledWith("project_id", projectId);
+    expect(query.eq).toHaveBeenCalledWith("user_id", userId);
+
+    unsubscribe();
     expect(mocks.removeChannel).toHaveBeenCalledWith(channel);
   });
 

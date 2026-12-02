@@ -1,7 +1,45 @@
 import { describe, expect, it, vi } from "vitest";
-import { mergeGeneratedFile, normalizeBuildFileProgress, runSequentialFileBuild, selectFilesForEdit, validateBuildFileResponse, validateFileTree } from "./buildWorkflow";
+import { isNewerBuildJobRevision, mergeGeneratedFile, normalizeBuildFileProgress, runSequentialFileBuild, selectFilesForEdit, validateBuildFileResponse, validateFileTree } from "./buildWorkflow";
 
 describe("sequential build file contracts", () => {
+  it("accepts only newer revisions for the same account, project, and job", () => {
+    const current = {
+      id: "job-a",
+      user_id: "user-a",
+      project_id: "project-a",
+      status: "running",
+      updated_at: "2026-01-02T00:00:00.000Z",
+    };
+
+    expect(
+      isNewerBuildJobRevision(current, {
+        ...current,
+        status: "completed",
+        updated_at: "2026-01-02T00:00:01.000Z",
+      }),
+    ).toBe(true);
+    expect(
+      isNewerBuildJobRevision(current, {
+        ...current,
+        status: "queued",
+        updated_at: "2026-01-01T23:59:59.000Z",
+      }),
+    ).toBe(false);
+    expect(
+      isNewerBuildJobRevision(current, {
+        ...current,
+        updated_at: current.updated_at,
+      }),
+    ).toBe(false);
+    expect(
+      isNewerBuildJobRevision(current, {
+        ...current,
+        user_id: "user-b",
+        updated_at: "2026-01-02T00:00:01.000Z",
+      }),
+    ).toBe(false);
+  });
+
   it("normalizes persisted file progress and drops malformed entries", () => {
     expect(normalizeBuildFileProgress([
       { path: "src/App.tsx", purpose: "App", status: "completed" },

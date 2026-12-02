@@ -117,6 +117,20 @@ describe("resolved build safety", () => {
       }),
     ).toBe(false);
   });
+  it("never overrides an explicit request not to change or build", () => {
+    for (const prompt of [
+      "No, I do not want to build anything",
+      "Don't start a build yet",
+      "Abhi website mat banao",
+      "I don't want you to add a payment page",
+    ]) {
+      const local = analyzeIntent(prompt, { hasExistingProject: false });
+      expect(
+        shouldAllowResolvedBuild(local, buildResult, prompt),
+        `Unexpected build approval for: ${prompt}`,
+      ).toBe(false);
+    }
+  });
 it("allows AI-resolved follow-ups despite local clarification", () => {
   const local = analyzeIntent("Isko theek karo", {
     hasExistingProject: true,
@@ -453,5 +467,43 @@ describe("Hinglish recall prompt normalization", () => {
     expect(normalizeHinglishRecallPrompt("mene kya kha tha")).toBe(
       "mene kya kha tha",
     );
+  });
+});
+
+describe("informal prompt understanding regressions", () => {
+  it("recognizes incomplete and typo-filled app requests as explicit creation intent", () => {
+    expect(analyzeIntent(
+      "ek website bnani h jisme login bhi ho",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "mujhe ek modren profeshnal websit chiye jisme loging or regestration ho",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(true);
+  });
+
+  it("keeps app planning questions conversational", () => {
+    expect(analyzeIntent(
+      "agar mujhe ek school management system banana ho to usme kya kya hona chahiye?",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(false);
+    expect(analyzeIntent(
+      "How would you build a school management system?",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(false);
+  });
+
+  it("uses project context to resolve a terse feature request or correction", () => {
+    expect(analyzeIntent(
+      "payment bhi hona chahiye",
+      { hasExistingProject: true },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "nhi mera mtlb student login nhi teacher login tha",
+      {
+        hasExistingProject: true,
+        conversation: [{ role: "user", content: "Add student login to the school app" }],
+      },
+    ).shouldBuild).toBe(true);
   });
 });

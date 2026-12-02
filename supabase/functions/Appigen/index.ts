@@ -47,6 +47,11 @@ type GenerationPlan = {
 type ChatCompletionResult = {
   choices?: Array<{ message?: { content?: unknown; reasoning_content?: unknown; refusal?: string | null }; finish_reason?: string | null }>;
 };
+export const responseRegenerationInstruction = (enabled: boolean) =>
+  enabled
+    ? `RESPONSE REGENERATION MODE:
+The user explicitly requested a new version of an existing assistant response. Use the existing conversation and project source as context. Do not start a build, generate or modify source code, claim a project changed, or tell the user to submit the same build request again. Answer naturally with a fresh response to the original prompt.`
+    : "";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -1819,6 +1824,7 @@ async function answerProjectQuestionStream(
     responseLanguage?: string;
     intent?: string;
     conversationUnderstanding?: string;
+    responseRegeneration?: boolean;
     webSearchText?: string;
     webSearchSources?: Array<{ title: string; url: string }>;
     webSearchStatus?: "success" | "warning" | "error";
@@ -1872,6 +1878,7 @@ You are also a natural general-purpose conversational assistant. Respond natural
 When the user shares a personal feeling, frustration, disagreement, or refusal, acknowledge what they actually said and respond naturally. Never turn an ordinary personal statement or refusal into a project task. Interpret short replies using recent conversation context. Do not invent the user's feelings, personal memories, or relationship with you.
 ${responseLanguageContract({ responseLanguage: extraContext?.responseLanguage })}
 ${extraContext?.intent ? `Detected intent: ${extraContext.intent}.` : ""}
+${responseRegenerationInstruction(extraContext?.responseRegeneration === true)}
 ${extraContext?.conversationUnderstanding
   ? `CONVERSATION UNDERSTANDING (AI interpretation; use as a hypothesis, not unquestionable truth):\n${extraContext.conversationUnderstanding}\n`
   : ""}
@@ -2354,6 +2361,7 @@ let webSearchMessage: string | undefined;
             ? body.intent
             : undefined,
           conversationUnderstanding,
+          responseRegeneration: body.responseRegeneration === true,
                webSearchText,
 webSearchSources,
 webSearchStatus,

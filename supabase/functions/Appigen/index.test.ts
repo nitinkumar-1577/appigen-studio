@@ -14,6 +14,7 @@ describe("Appigen v126 provider and review behavior", () => {
   let outputTokenBudget: (provider: string, inputCharacters?: number) => number;
   let validatePlannedFiles: (source: string, plan: unknown) => string | null;
   let ensureAppStylesImport: (source: string) => string;
+  let responseRegenerationInstruction: (enabled: boolean) => string;
   beforeAll(async () => {
     (globalThis as typeof globalThis & {
       Deno?: { env: { get: () => undefined }; serve: ReturnType<typeof vi.fn> };
@@ -21,7 +22,7 @@ describe("Appigen v126 provider and review behavior", () => {
       env: { get: () => undefined },
       serve: vi.fn(),
     };
-  ({ providerErrorCode, providerErrorMetadata, incrementalReviewResponse, splitPromptIntoChunks, mergeProjectFiles, providerRequestBody, providerFallbackOrder, executeProviderFailover, isProviderUnavailable, relevantProjectSource, outputTokenBudget, validatePlannedFiles,ensureAppStylesImport } = await import("./index.ts"));
+  ({ providerErrorCode, providerErrorMetadata, incrementalReviewResponse, splitPromptIntoChunks, mergeProjectFiles, providerRequestBody, providerFallbackOrder, executeProviderFailover, isProviderUnavailable, relevantProjectSource, outputTokenBudget, validatePlannedFiles,ensureAppStylesImport, responseRegenerationInstruction } = await import("./index.ts"));
   });
   it("restores the app stylesheet import when it is missing", () => {
   const source = [
@@ -57,6 +58,11 @@ it("does not add an import when the app stylesheet file is absent", () => {
   ].join("\n");
 
   expect(ensureAppStylesImport(source)).not.toContain('import "./styles.css";');
+});
+it("keeps response regeneration in chat-only mode", () => {
+  expect(responseRegenerationInstruction(false)).toBe("");
+  expect(responseRegenerationInstruction(true)).toContain("Do not start a build");
+  expect(responseRegenerationInstruction(true)).toContain("existing conversation and project source");
 });
   it("rejects generation when any planned file is missing", () => {
     const plan = {

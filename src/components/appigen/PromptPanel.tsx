@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { AlertCircle, Bookmark, CheckCircle2, ChevronRight, Clock, Copy, Eye, FileCode2, Info, Link2, ListChecks, LoaderCircle, MoreHorizontal, RotateCcw, Paperclip, Mic, Send, ThumbsDown, ThumbsUp } from "lucide-react";
+import { AlertCircle, Bookmark, CheckCircle2, ChevronRight, Clock, Copy, Eye, FileCode2, Info, Link2, ListChecks, LoaderCircle, MoreHorizontal, Pause, Pencil, Play, RotateCcw, Share2, Square, Paperclip, Mic, Send, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -41,11 +41,28 @@ progressStage: string;
   onRestoreActivity?: (versionId: string) => void;
   onMessageFeedback?: (timestamp: number, feedback: "up" | "down" | null) => void;
   onToggleBookmark?: (timestamp: number) => void;
+  onEditMessage?: (timestamp: number) => void;
+  onRegenerateResponse?: (timestamp: number) => void;
+  isProcessing?: boolean;
+  isEditingMessage?: boolean;
+  onCancelEdit?: () => void;
   /** Retry the prompt after a failed or stopped build. */
   onRetryBuild?: () => void;
 }
 
 const BUILD_STAGES = ["Planning", "Generating", "Reviewing", "Validating", "Updating preview", "Saving"] as const;
+const faviconUrlForSource = (url?: string) => {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? `${parsed.origin}/favicon.ico`
+      : null;
+  } catch {
+    return null;
+  }
+};
+
 function AssistantMarkdown({ content }: { content: string }) {
   const html = DOMPurify.sanitize(
     marked.parse(content, { async: false }) as string
@@ -125,13 +142,27 @@ const MessageActions = ({
   message,
   onFeedback,
   onToggleBookmark,
+  onEdit,
+  onRegenerate,
+  isProcessing,
   onRestore,
 }: {
   message: ChatMessage;
   onFeedback?: (timestamp: number, feedback: "up" | "down" | null) => void;
   onToggleBookmark?: (timestamp: number) => void;
+  onEdit?: (timestamp: number) => void;
+  onRegenerate?: (timestamp: number) => void;
+  isProcessing?: boolean;
   onRestore?: () => void;
 }) => {
+  const [speechState, setSpeechState] = useState<"idle" | "speaking" | "paused">("idle");
+
+  useEffect(() => () => {
+    if (typeof window !== "undefined" && window.speechSynthesis?.speaking) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
   const copy = async (value: string, kind: "text" | "link") => {
     try {
       if (!navigator.clipboard?.writeText) {
@@ -152,43 +183,143 @@ const MessageActions = ({
   const messageLink = () =>
     `${window.location.origin}${window.location.pathname}#message-${message.timestamp}`;
 
+  const sharePrompt = async () => {
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: "AppiGen prompt", text: message.content });
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
+      }
+    }
+    await copy(message.content, "text");
+  };
+
+  const readAloud = () => {
+    const speech = window.speechSynthesis;
+    if (!speech || typeof SpeechSynthesisUtterance === "undefined") {
+      toast({
+        title: "Read aloud unavailable",
+        description: "This browser does not support speech playback.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (speechState === "speaking") {
+      speech.pause();
+      setSpeechState("paused");
+      return;
+    }
+    if (speechState === "paused") {
+      speech.resume();
+      setSpeechState("speaking");
+      return;
+    }
+
+    speech.cancel();
+    const utterance = new SpeechSynthesisUtterance(message.content);
+    utterance.onend = () => setSpeechState("idle");
+    utterance.onerror = () => setSpeechState("idle");
+    speech.speak(utterance);
+    setSpeechState("speaking");
+  };
+
+  const stopReading = () => {
+    window.speechSynthesis?.cancel();
+    setSpeechState("idle");
+  };
+
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-0.5">
       <button
         type="button"
-        className={cn(ICON_BUTTON, message.feedback === "up" && "text-emerald-500")}
-        onClick={() =>
-          onFeedback?.(message.timestamp, message.feedback === "up" ? null : "up")
-        }
-        aria-label="Helpful"
-        aria-pressed={message.feedback === "up"}
-        title="Helpful"
-      >
-        <ThumbsUp className="h-3.5 w-3.5" />
-      </button>
-
-      <button
-        type="button"
-        className={cn(ICON_BUTTON, message.feedback === "down" && "text-destructive")}
-        onClick={() =>
-          onFeedback?.(message.timestamp, message.feedback === "down" ? null : "down")
-        }
-        aria-label="Not helpful"
-        aria-pressed={message.feedback === "down"}
-        title="Not helpful"
-      >
-        <ThumbsDown className="h-3.5 w-3.5" />
-      </button>
-
-      <button
-        type="button"
         className={ICON_BUTTON}
         onClick={() => void copy(message.content, "text")}
-        aria-label="Copy message"
-        title="Copy message"
+        aria-label={message.role === "user" ? "Copy prompt" : "Copy response"}
+        title={message.role === "user" ? "Copy prompt" : "Copy response"}
       >
         <Copy className="h-3.5 w-3.5" />
       </button>
+
+      {message.role === "user" ? (
+        <>
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            onClick={() => void sharePrompt()}
+            aria-label="Share prompt"
+            title="Share prompt"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            onClick={() => onEdit?.(message.timestamp)}
+            disabled={isProcessing}
+            aria-label="Edit message"
+            title="Edit message"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            className={cn(ICON_BUTTON, message.feedback === "up" && "text-emerald-500")}
+            onClick={() =>
+              onFeedback?.(message.timestamp, message.feedback === "up" ? null : "up")
+            }
+            aria-label="Helpful"
+            aria-pressed={message.feedback === "up"}
+            title="Helpful"
+          >
+            <ThumbsUp className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            className={cn(ICON_BUTTON, message.feedback === "down" && "text-destructive")}
+            onClick={() =>
+              onFeedback?.(message.timestamp, message.feedback === "down" ? null : "down")
+            }
+            aria-label="Not helpful"
+            aria-pressed={message.feedback === "down"}
+            title="Not helpful"
+          >
+            <ThumbsDown className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            onClick={readAloud}
+            aria-label={speechState === "paused" ? "Resume reading" : speechState === "speaking" ? "Pause reading" : "Read aloud"}
+            title={speechState === "paused" ? "Resume reading" : speechState === "speaking" ? "Pause reading" : "Read aloud"}
+          >
+            {speechState === "paused" ? <Play className="h-3.5 w-3.5" /> : speechState === "speaking" ? <Pause className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
+          {speechState !== "idle" && (
+            <button type="button" className={ICON_BUTTON} onClick={stopReading} aria-label="Stop reading" title="Stop reading">
+              <Square className="h-3 w-3" />
+            </button>
+          )}
+          {onRegenerate && (
+            <button
+              type="button"
+              className={ICON_BUTTON}
+              onClick={() => onRegenerate(message.timestamp)}
+              disabled={isProcessing}
+              aria-label="Regenerate response"
+              title="Regenerate response"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </>
+      )}
 
       <button
         type="button"
@@ -213,12 +344,14 @@ const MessageActions = ({
         </DropdownMenuTrigger>
 
         <DropdownMenuContent align="start" className="w-48">
-          <DropdownMenuItem
-            onSelect={() => void copy(`### AppiGen\n\n${message.content}`, "text")}
-          >
-            <Copy className="mr-2 h-3.5 w-3.5" />
-            Copy as markdown
-          </DropdownMenuItem>
+          {message.role === "assistant" && (
+            <DropdownMenuItem
+              onSelect={() => void copy(`### AppiGen\n\n${message.content}`, "text")}
+            >
+              <Copy className="mr-2 h-3.5 w-3.5" />
+              Copy as markdown
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuItem onSelect={() => onToggleBookmark?.(message.timestamp)}>
             <Bookmark
@@ -583,41 +716,20 @@ export const PromptPanel = ({
   onRestoreActivity,
   onMessageFeedback,
   onToggleBookmark,
+  onEditMessage,
+  onRegenerateResponse,
+  isEditingMessage,
+  onCancelEdit,
   onRetryBuild,
 }: PromptPanelProps) => {
   const [recording, setRecording] = useState(false);
   const [ideaIndex, setIdeaIndex] = useState(0);
   const [animatedPlaceholder, setAnimatedPlaceholder] = useState("");
-  const [thinkingStage, setThinkingStage] = useState(0);
 
  const isBuildThinking =
   isBuilding &&
   buildFiles.length === 0 &&
   ["Planning", "Inspecting existing files"].includes(progressStage);
-useEffect(() => {
-  if (!isChatThinking && !isBuildThinking) {
-    setThinkingStage(0);
-    return;
-  }
-
-  const timer = window.setInterval(() => {
-    setThinkingStage((current) => (current + 1) % 3);
-  }, 1800);
-
-  return () => window.clearInterval(timer);
-}, [isChatThinking, isBuildThinking]);
-
-const thinkingLabels = isBuildThinking
-  ? [
-      "Understanding your app requirements",
-      "Planning the app structure",
-      "Preparing the implementation",
-    ]
-  : [
-      "Understanding your question",
-      "Preparing a helpful response",
-      "Putting the answer together",
-    ];
   const [expandedFiles, setExpandedFiles] = useState<Set<string>>(() => new Set());
 
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1010,11 +1122,22 @@ const thinkingLabels = isBuildThinking
                   key={`${message.timestamp}-${index}`}
                   className={cn(
                     "max-w-[94%] whitespace-pre-wrap break-words rounded-[14px] border px-3 py-2.5 shadow-soft",
+                    message.superseded && "opacity-60",
                     message.role === "user"
                       ? "ml-auto border-0 bg-gradient-primary text-primary-foreground"
                       : "mr-auto border-border/60 bg-surface-elevated text-foreground",
                   )}
                 >
+                  {message.superseded && (
+                    <div className="mb-1 text-[10px] font-medium text-muted-foreground">
+                      Earlier conversation version
+                    </div>
+                  )}
+                  {message.editedFromTimestamp !== undefined && (
+                    <div className="mb-1 text-[10px] font-medium text-primary">
+                      {message.role === "user" ? "Edited prompt" : "Regenerated response"}
+                    </div>
+                  )}
                   {message.role === "user" && (
                     <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground/75">
                       You
@@ -1075,7 +1198,20 @@ const thinkingLabels = isBuildThinking
             </p>
           )}
                   {event.source && (
-            <p className="mt-0.5 text-muted-foreground">
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-muted-foreground">
+              {faviconUrlForSource(event.source.url) && (
+                <img
+                  src={faviconUrlForSource(event.source.url) ?? undefined}
+                  alt=""
+                  width={14}
+                  height={14}
+                  loading="lazy"
+                  className="h-3.5 w-3.5 shrink-0 rounded-sm"
+                  onError={(event) => {
+                    event.currentTarget.hidden = true;
+                  }}
+                />
+              )}
               {event.source.url &&
               /^https?:\/\//i.test(event.source.url) ? (
                 <a
@@ -1089,7 +1225,7 @@ const thinkingLabels = isBuildThinking
               ) : (
                 event.source.name
               )}
-            </p>
+            </div>
           )}
         </div>
       </div>
@@ -1102,11 +1238,20 @@ const thinkingLabels = isBuildThinking
                       message={message}
                       onFeedback={onMessageFeedback}
                       onToggleBookmark={onToggleBookmark}
+                      onRegenerate={onRegenerateResponse}
+                      isProcessing={isBuilding || isChatThinking}
                       onRestore={
                         message.versionId && onRestoreActivity
                           ? () => onRestoreActivity(message.versionId!)
                           : undefined
                       }
+                    />
+                  )}
+                  {message.role === "user" && (
+                    <MessageActions
+                      message={message}
+                      onEdit={onEditMessage}
+                      isProcessing={isBuilding || isChatThinking}
                     />
                   )}
                 </article>
@@ -1119,12 +1264,13 @@ const thinkingLabels = isBuildThinking
                 aria-live="polite"
               >
                 <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" />
-            <span
-  key={thinkingStage}
-  className="font-medium animate-pulse transition-opacity duration-300"
->
-  {thinkingLabels[thinkingStage]}
-</span>
+            <span className="font-medium animate-pulse">
+              {isBuildThinking
+                ? progressStage === "Inspecting existing files"
+                  ? "Reviewing project context"
+                  : "Planning the requested changes"
+                : "Thinking"}
+            </span>
                 <span className="flex items-center gap-0.5" aria-hidden="true">
                   <span className="animate-pulse">.</span>
                   <span className="animate-pulse [animation-delay:150ms]">.</span>
@@ -1163,6 +1309,14 @@ const thinkingLabels = isBuildThinking
       {!isChatActive && <div className="flex-1" aria-hidden="true" />}
 
       <div className="glass-strong relative top-[7px] shrink-0 rounded-xl border border-primary/30 p-2 shadow-soft">
+        {isEditingMessage && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-muted-foreground">
+            <span>Editing a previous prompt. Submitting keeps the previous conversation in history.</span>
+            <button type="button" onClick={onCancelEdit} className="shrink-0 font-medium text-primary hover:underline">
+              Cancel
+            </button>
+          </div>
+        )}
         <div
           className="mb-1 flex items-center gap-1 overflow-x-auto px-0.5"
           aria-label="Prompt ideas"

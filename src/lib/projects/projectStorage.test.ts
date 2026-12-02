@@ -5,6 +5,7 @@ import {
   clearProjectMemory,
   deleteLocalVersion,
   discardProjectDraft,
+  preparePromptHistoryBranch,
   readLocalVersionsForProject,
   readProjectChangeRecords,
   readProjectDraft,
@@ -30,6 +31,48 @@ describe("project draft persistence", () => {
       messages: [],
       versions: [],
       updatedAt: 42,
+    });
+
+    describe("prompt edit and regeneration history", () => {
+      const messages = [
+        { role: "user" as const, content: "Build a school app", timestamp: 10 },
+        { role: "assistant" as const, content: "The school app is ready", timestamp: 11 },
+        { role: "user" as const, content: "Add teacher login", timestamp: 12 },
+        { role: "assistant" as const, content: "Teacher login added", timestamp: 13 },
+      ];
+
+      it("keeps earlier context and preserves the edited conversation branch", () => {
+        const branch = preparePromptHistoryBranch(messages, {
+          type: "edit",
+          targetTimestamp: 12,
+        });
+
+        expect(branch?.conversationMessages).toEqual(messages.slice(0, 2));
+        expect(branch?.forceConversationOnly).toBe(false);
+        expect(branch?.preservedMessages).toEqual([
+          ...messages.slice(0, 2),
+          { ...messages[2], superseded: true },
+          { ...messages[3], superseded: true },
+        ]);
+      });
+
+      it("regenerates from the associated prompt without including its old answer", () => {
+        const branch = preparePromptHistoryBranch(messages, {
+          type: "regenerate",
+          targetTimestamp: 13,
+        });
+
+        expect(branch?.conversationMessages).toEqual(messages.slice(0, 2));
+        expect(branch?.forceConversationOnly).toBe(true);
+        expect(branch?.preservedMessages.slice(2).every((message) => message.superseded)).toBe(true);
+      });
+
+      it("rejects stale message actions instead of using unrelated context", () => {
+        expect(preparePromptHistoryBranch(messages, {
+          type: "edit",
+          targetTimestamp: 999,
+        })).toBeNull();
+      });
     });
 
     expect(readProjectDraft()?.projectId).toBe("project-123");

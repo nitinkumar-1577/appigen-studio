@@ -31,7 +31,7 @@ import { readGeneratedBackendState } from "@/lib/backend/generatedAppBackendStor
 import { isNewAppPrompt, isProjectConversation } from "@/lib/projects/promptIntent";
 import { formatImplementationPlan } from "@/lib/projects/implementationPlan";
 import { mergeGeneratedFile, normalizeBuildFileProgress, orderBuildFiles, runSequentialFileBuild, selectFilesForEdit, shouldAppendPromptToActiveBuild, validateBuildFileResponse, validateFileTree, type BuildFileProgress } from "@/lib/projects/buildWorkflow";
-import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, deleteLocalVersion, discardProjectDraft, readProjectChangeRecords, readProjectDraft, readLocalVersionsForProject, readProjectMemory, readWorkspaceNavigation, writeLocalVersion, writeProjectChangeRecord, writeProjectDraft, writeProjectMemory, writeProjectMessages, writeWorkspaceNavigation, type ChatMessage, type LocalProjectVersion } from "@/lib/projects/projectStorage";
+import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, deleteLocalVersion, discardProjectDraft, preparePromptHistoryBranch, readProjectChangeRecords, readProjectDraft, readLocalVersionsForProject, readProjectMemory, readWorkspaceNavigation, writeLocalVersion, writeProjectChangeRecord, writeProjectDraft, writeProjectMemory, writeProjectMessages, writeWorkspaceNavigation, type ChatMessage, type LocalProjectVersion } from "@/lib/projects/projectStorage";
 import { computeChangeRecord, formatChangeRecord } from "@/lib/projects/changeTracking";
 import { formatUnderstandingForPrompt, understandProject } from "@/lib/projects/projectUnderstanding";
 import { detectConflicts, formatMemoryForPrompt, normalizeProjectMemory, updateProjectMemory } from "@/lib/projects/projectMemory";
@@ -202,6 +202,11 @@ const Index = () => {
   const lastSyncedMessagesRef = useRef<string | null>(null);
   const promptDirtyRef = useRef(false);
   const [messages, setMessages] = useState<ChatMessage[]>(initialState.messages);
+  const [editingMessageTimestamp, setEditingMessageTimestamp] = useState<number | null>(null);
+  const pendingPromptActionRef = useRef<{
+    type: "edit" | "regenerate";
+    targetTimestamp: number;
+  } | null>(null);
   const currentPromptRef = useRef(prompt);
   const currentTitleRef = useRef(projectTitle);
   const currentMessagesRef = useRef(messages);
@@ -1595,7 +1600,7 @@ const unsubscribeSession = subscribeToStudioSession(
       }
     };
 
-    const unsubscribe = subscribeToBuildJob(projectId, (job) => {
+    const unsubscribe = subscribeToBuildJob(projectId, session.user.id, (job) => {
       void applyDurableJob(job);
     });
 
@@ -1926,14 +1931,28 @@ const unsubscribeSession = subscribeToStudioSession(
     });
   };
 
-  const handleBuild = async (stage?: string) => {
+  const handleBuild = async (stage?: string, promptOverride?: string) => {
     let planMessageTimestamp: number | null = null;
+    const pendingPromptAction = pendingPromptActionRef.current;
+    const promptHistoryBranch = preparePromptHistoryBranch(messages, pendingPromptAction);
+    if (!promptHistoryBranch) {
+      pendingPromptActionRef.current = null;
+      setEditingMessageTimestamp(null);
+      toast({
+        title: "Conversation action unavailable",
+        description: "That message is no longer in the active conversation.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const branchStartIndex = promptHistoryBranch.branchStartIndex;
+    const forceConversationOnly = promptHistoryBranch.forceConversationOnly;
     const isDeferredSelectedProjectBuild =
       deferredSelectedProjectBuildRef.current;
     deferredSelectedProjectBuildRef.current = false;
 
     const selectedProjectAtSubmit = pendingSavedProjectRef.current;
-    const trimmed = prompt.trim();
+    const trimmed = (promptOverride ?? prompt).trim();
     if (!trimmed) {
       toast({ title: "Prompt is empty", description: "Describe the app you want to build first.", variant: "destructive" });
       return;
@@ -1950,7 +1969,9 @@ const unsubscribeSession = subscribeToStudioSession(
     lastReportedRef.current = "";
     isRepairingRef.current = false;
 const understandingStartedAt = Date.now();
-     let conversationContext = messages
+     const conversationBase = promptHistoryBranch.conversationMessages;
+     let conversationContext = conversationBase
+  .filter((message) => message.kind !== "activity")
   .slice(-200)
   .map(({ role, content }) => ({ role, content }));
 const recallPrompt = normalizeHinglishRecallPrompt(trimmed, conversationContext);
@@ -2229,13 +2250,28 @@ if (
     archiveRecallStatus,
   ].filter(Boolean).join("\n");
 }
+    if (forceConversationOnly) {
+      intent = {
+        ...fallbackIntent,
+        intent: "question",
+        shouldBuild: false,
+        isQuestion: false,
+        needsClarification: false,
+        confidence: 1,
+        reasons: [...fallbackIntent.reasons, "response-regeneration-chat-only"],
+      };
+      conversationUnderstandingText = [
+        conversationUnderstandingText,
+        "RESPONSE_REGENERATION: Rewrite the previous response using the existing project and conversation context. Do not start or claim a new build.",
+      ].filter(Boolean).join("\n");
+    }
    const understandingEndedAt = Date.now();
 
     const editMode =
   (openedSavedProjectRef.current && Boolean(projectId)) ||
   (Boolean(lastCode) && !isNewAppPrompt(trimmed));
     const clarifyFirst = intent.needsClarification;
-    const questionMode = !intent.shouldBuild || clarifyFirst;
+    const questionMode = forceConversationOnly || !intent.shouldBuild || clarifyFirst;
     if (
       isDeferredSelectedProjectBuild &&
       !questionMode &&
@@ -2594,9 +2630,18 @@ if (
     let resolvedExplanation = explanationText;
     buildFilesRef.current = [];
     buildTimelineRef.current = [];
-   const baseMessages = messages;
-    const submitted: ChatMessage = { role: "user", content: trimmed, timestamp: Date.now() };
+   const baseMessages = promptHistoryBranch.preservedMessages;
+    const submitted: ChatMessage = {
+      role: "user",
+      content: trimmed,
+      timestamp: Date.now(),
+      ...(pendingPromptAction?.type === "edit"
+        ? { editedFromTimestamp: pendingPromptAction.targetTimestamp }
+        : {}),
+    };
     const nextMessages = [...baseMessages, submitted];
+    pendingPromptActionRef.current = null;
+    setEditingMessageTimestamp(null);
     let buildMessages = nextMessages;
     let versionsAfterBuild = versions;
     setMessages(nextMessages);
@@ -2871,6 +2916,7 @@ setPrompt("");
             responseLanguage: intent.responseLanguage,
             intent: intent.intent,
             conversationUnderstanding: conversationUnderstandingText,
+            responseRegeneration: pendingPromptAction?.type === "regenerate",
           }),
           signal: controller.signal,
         });
@@ -3004,6 +3050,9 @@ if (requestSequence !== requestSequenceRef.current) return;
             content: streamedAnswer.trim(),
             timestamp: assistantTimestamp,
             events: streamSearchEvents,
+            ...(pendingPromptAction?.type === "regenerate"
+              ? { editedFromTimestamp: pendingPromptAction.targetTimestamp }
+              : {}),
           },
         ];
 
@@ -4088,6 +4137,56 @@ setIsBuilding(false);
     }
   };
 
+  const editMessage = (timestamp: number) => {
+    if (isBuilding || isChatThinking) return;
+    const message = messages.find(
+      (item) => item.role === "user" && item.timestamp === timestamp,
+    );
+    if (!message) return;
+    pendingPromptActionRef.current = { type: "edit", targetTimestamp: timestamp };
+    setEditingMessageTimestamp(timestamp);
+    setPrompt(message.content);
+    promptInputRef.current?.focus();
+  };
+
+  const regenerateResponse = (timestamp: number) => {
+    if (isBuilding || isChatThinking) return;
+    const response = messages.find(
+      (item) => item.role === "assistant" && item.timestamp === timestamp,
+    );
+    const responseIndex = messages.findIndex((item) => item === response);
+    if (!response || responseIndex < 0 || response.kind === "activity") return;
+    let userMessage: ChatMessage | undefined;
+    for (let index = responseIndex - 1; index >= 0; index--) {
+      if (messages[index].role === "user" && messages[index].kind !== "activity") {
+        userMessage = messages[index];
+        break;
+      }
+    }
+    if (!userMessage) {
+      toast({
+        title: "Cannot regenerate this response",
+        description: "The original prompt is not available in this conversation.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    pendingPromptActionRef.current = {
+      type: "regenerate",
+      targetTimestamp: timestamp,
+    };
+    setEditingMessageTimestamp(null);
+    setPrompt(userMessage.content);
+    void handleBuild(undefined, userMessage.content);
+  };
+
+  const cancelMessageEdit = () => {
+    pendingPromptActionRef.current = null;
+    setEditingMessageTimestamp(null);
+    setPrompt("");
+  };
+
   useEffect(() => {
     if (!resumePendingProjectBuild) return;
 
@@ -4633,7 +4732,7 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
   const existingRequest = openProjectRequests.get(requestKey);
   if (existingRequest) return existingRequest;
 
-  viewNavigationRequestRef.current += 1;
+  const navigationRequest = ++viewNavigationRequestRef.current;
   const requestId = ++projectSelectionRequestRef.current;
   const request = (async () => {
     try {
@@ -4655,16 +4754,25 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
       }
 
       await persistWorkspaceSnapshot(workspaceToPreserve);
-      if (requestId !== projectSelectionRequestRef.current) return;
+      if (
+        requestId !== projectSelectionRequestRef.current ||
+        navigationRequest !== viewNavigationRequestRef.current
+      ) return;
 
       const [project, projectVersions, latestJob] = await Promise.all([
         loadProject(selected.id, userId),
         loadProjectVersions(selected.id, userId),
         loadLatestBuildJob(selected.id, userId),
       ]);
-      if (requestId !== projectSelectionRequestRef.current) return;
+      if (
+        requestId !== projectSelectionRequestRef.current ||
+        navigationRequest !== viewNavigationRequestRef.current
+      ) return;
       const projectMemory = await loadProjectMemory(project.id, userId);
-      if (requestId !== projectSelectionRequestRef.current) return;
+      if (
+        requestId !== projectSelectionRequestRef.current ||
+        navigationRequest !== viewNavigationRequestRef.current
+      ) return;
       writeProjectMemory(project.id, projectMemory);
 
       const activeJob =
@@ -4697,7 +4805,10 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
         lastStudioSessionSerializedRef.current = previousSessionSnapshot;
         throw error;
       }
-      if (requestId !== projectSelectionRequestRef.current) return;
+      if (
+        requestId !== projectSelectionRequestRef.current ||
+        navigationRequest !== viewNavigationRequestRef.current
+      ) return;
 
       requestSequenceRef.current += 1;
       if (!durableQueueAcceptedRef.current) {
@@ -4710,7 +4821,10 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
       activateSavedProject(project, projectVersions, latestJob, requestId);
       persistWorkspaceNavigation("apps", project.id);
     } catch (error) {
-      if (requestId !== projectSelectionRequestRef.current) return;
+      if (
+        requestId !== projectSelectionRequestRef.current ||
+        navigationRequest !== viewNavigationRequestRef.current
+      ) return;
       toast({
         title: "Could not open project",
         description:
@@ -4892,6 +5006,10 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                         onRestoreActivity={restoreActivityVersion}
                         onMessageFeedback={(timestamp, feedback) => updateMessage(timestamp, { feedback })}
                         onToggleBookmark={(timestamp) => setMessages((current) => current.map((message) => message.timestamp === timestamp ? { ...message, bookmarked: !message.bookmarked } : message))}
+                        onEditMessage={editMessage}
+                        onRegenerateResponse={regenerateResponse}
+                        isEditingMessage={editingMessageTimestamp !== null}
+                        onCancelEdit={cancelMessageEdit}
                         onRetryBuild={() => void handleBuild()}
                       />
                     </section>
@@ -4924,6 +5042,10 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                               onRestoreActivity={restoreActivityVersion}
                               onMessageFeedback={(timestamp, feedback) => updateMessage(timestamp, { feedback })}
                               onToggleBookmark={(timestamp) => setMessages((current) => current.map((message) => message.timestamp === timestamp ? { ...message, bookmarked: !message.bookmarked } : message))}
+                              onEditMessage={editMessage}
+                              onRegenerateResponse={regenerateResponse}
+                              isEditingMessage={editingMessageTimestamp !== null}
+                              onCancelEdit={cancelMessageEdit}
                               onRetryBuild={() => void handleBuild()}
                             />
                           </section>
@@ -5018,6 +5140,10 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                             onRestoreActivity={restoreActivityVersion}
                             onMessageFeedback={(timestamp, feedback) => updateMessage(timestamp, { feedback })}
                             onToggleBookmark={(timestamp) => setMessages((current) => current.map((message) => message.timestamp === timestamp ? { ...message, bookmarked: !message.bookmarked } : message))}
+                            onEditMessage={editMessage}
+                            onRegenerateResponse={regenerateResponse}
+                            isEditingMessage={editingMessageTimestamp !== null}
+                            onCancelEdit={cancelMessageEdit}
                             onRetryBuild={() => void handleBuild()}
                           />
                         </section>

@@ -205,6 +205,132 @@ describe("assistant markdown rendering", () => {
     });
   });
 
+  describe("message actions", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      Object.defineProperty(window, "SpeechRecognition", {
+        configurable: true,
+        value: MockSpeechRecognition,
+      });
+    });
+
+    it("copies, shares, and edits the exact user prompt", async () => {
+      const prompt = "Make the existing school app responsive";
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      const share = vi.fn().mockResolvedValue(undefined);
+      const onEditMessage = vi.fn();
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        writable: true,
+        value: { writeText },
+      });
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        writable: true,
+        value: share,
+      });
+
+      render(
+        <PromptPanel
+          {...props()}
+          messages={[{ role: "user", content: prompt, timestamp: 123 }]}
+          onEditMessage={onEditMessage}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy prompt" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(prompt));
+      fireEvent.click(screen.getByRole("button", { name: "Share prompt" }));
+      await waitFor(() => expect(share).toHaveBeenCalledWith({
+        title: "AppiGen prompt",
+        text: prompt,
+      }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+      expect(onEditMessage).toHaveBeenCalledWith(123);
+    });
+
+    it("records feedback, reads aloud with pause/stop, and requests response regeneration", () => {
+      const speech = {
+        speaking: false,
+        cancel: vi.fn(),
+        speak: vi.fn(),
+        pause: vi.fn(),
+        resume: vi.fn(),
+      };
+      class MockUtterance {
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(readonly text: string) {}
+      }
+      Object.defineProperty(window, "speechSynthesis", {
+        configurable: true,
+        value: speech,
+      });
+      vi.stubGlobal("SpeechSynthesisUtterance", MockUtterance);
+      const onMessageFeedback = vi.fn();
+      const onRegenerateResponse = vi.fn();
+
+      render(
+        <PromptPanel
+          {...props()}
+          messages={[
+            { role: "user", content: "Explain the school dashboard", timestamp: 1 },
+            { role: "assistant", content: "The dashboard summarizes school activity.", timestamp: 2 },
+          ]}
+          onMessageFeedback={onMessageFeedback}
+          onRegenerateResponse={onRegenerateResponse}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
+      expect(onMessageFeedback).toHaveBeenCalledWith(2, "up");
+      fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
+      expect(speech.speak).toHaveBeenCalledWith(expect.objectContaining({
+        text: "The dashboard summarizes school activity.",
+      }));
+      fireEvent.click(screen.getByRole("button", { name: "Pause reading" }));
+      expect(speech.pause).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button", { name: "Resume reading" }));
+      expect(speech.resume).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button", { name: "Stop reading" }));
+      expect(speech.cancel).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Regenerate response" }));
+      expect(onRegenerateResponse).toHaveBeenCalledWith(2);
+    });
+
+    it("shows a real source link and same-origin favicon for tool activity", () => {
+      const { container } = render(
+        <PromptPanel
+          {...props()}
+          messages={[{
+            role: "assistant",
+            content: "Here is the current information.",
+            timestamp: 3,
+            events: [{
+              id: "search-source",
+              kind: "tool",
+              status: "success",
+              title: "Web search source 1",
+              detail: "Example source",
+              startedAt: 1,
+              endedAt: 2,
+              source: {
+                name: "Example source",
+                url: "https://example.test/article",
+              },
+            }],
+          }]}
+        />,
+      );
+
+      expect(screen.getByRole("link", { name: "Example source" })).toHaveAttribute(
+        "href",
+        "https://example.test/article",
+      );
+      expect(container.querySelector('img[src="https://example.test/favicon.ico"]')).toBeInTheDocument();
+    });
+  });
+
   it("renders assistant markdown and sanitizes unsafe HTML", () => {
     render(
       <PromptPanel
@@ -271,7 +397,7 @@ describe("message actions", () => {
     expect(onMessageFeedback).toHaveBeenCalledWith(42, "up");
     fireEvent.click(screen.getByRole("button", { name: "Not helpful" }));
     expect(onMessageFeedback).toHaveBeenCalledWith(42, "down");
-    fireEvent.click(screen.getByRole("button", { name: "Copy message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("Done");
     const more = screen.getByRole("button", { name: "More options" });
     fireEvent.keyDown(more, { key: "Enter" });

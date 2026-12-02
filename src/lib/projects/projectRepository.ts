@@ -1,4 +1,7 @@
-import type { BuildFileProgress } from "@/lib/projects/buildWorkflow";
+import {
+  isNewerBuildJobRevision,
+  type BuildFileProgress,
+} from "@/lib/projects/buildWorkflow";
 import type { Json } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -133,10 +136,26 @@ export const enqueueBuildJob = async (input: {
     if (activeJob) throw new ActiveBuildConflictError();
     throw error;
   }
-  return data;
+  return rememberBuildJob(data);
 };
 export type DurableBuildJob =
   AppigenRuntimeDatabase["public"]["Tables"]["build_jobs"]["Row"];
+
+const buildJobSnapshots = new Map<string, DurableBuildJob>();
+
+const rememberBuildJob = (job: DurableBuildJob) => {
+  const previous = buildJobSnapshots.get(job.id);
+  if (previous && !isNewerBuildJobRevision(previous, job)) {
+    return previous;
+  }
+
+  buildJobSnapshots.set(job.id, job);
+  if (buildJobSnapshots.size > 256) {
+    const oldestJobId = buildJobSnapshots.keys().next().value;
+    if (oldestJobId) buildJobSnapshots.delete(oldestJobId);
+  }
+  return job;
+};
 
 let durableBuildJobChannelCounter = 0;
 let studioSessionChannelCounter = 0;
@@ -151,7 +170,7 @@ export const loadLatestBuildJob = async (projectId: string, userId: string) => {
     .maybeSingle();
 
   if (error) throw error;
-  return data;
+  return data ? rememberBuildJob(data) : null;
 };
 
 export const loadLatestActiveBuildJob = async (userId: string) => {
@@ -165,7 +184,7 @@ export const loadLatestActiveBuildJob = async (userId: string) => {
     .maybeSingle();
 
   if (error) throw error;
-  return data;
+  return data ? rememberBuildJob(data) : null;
 };
 export const pauseBuildJob = async (jobId: string, userId: string) => {
   const { data, error } = await appigenSupabase
@@ -182,7 +201,7 @@ export const pauseBuildJob = async (jobId: string, userId: string) => {
     .maybeSingle();
 
   if (error) throw error;
-  return data;
+  return data ? rememberBuildJob(data) : null;
 };
 
 export const resumeBuildJob = async (jobId: string, userId: string) => {
@@ -203,7 +222,7 @@ export const resumeBuildJob = async (jobId: string, userId: string) => {
     .maybeSingle();
 
   if (error) throw error;
-  return data;
+  return data ? rememberBuildJob(data) : null;
 };
 export const saveBuildCheckpoint = async (
   jobId: string,
@@ -227,13 +246,14 @@ export const saveBuildCheckpoint = async (
     .eq("id", jobId)
     .eq("user_id", userId)
     .eq("status", "paused")
-    .select("id")
+    .select("*")
     .maybeSingle();
 
   if (error) throw error;
   if (!data) {
     throw new Error("Build checkpoint could not be saved.");
   }
+  rememberBuildJob(data);
 };
 export const loadLatestAccountBuildJob = async (userId: string) => {
   const { data, error } = await appigenSupabase
@@ -245,7 +265,7 @@ export const loadLatestAccountBuildJob = async (userId: string) => {
     .maybeSingle();
 
   if (error) throw error;
-  return data;
+  return data ? rememberBuildJob(data) : null;
 };
 
 export const subscribeToActiveBuildJobs = (
@@ -265,11 +285,20 @@ export const subscribeToActiveBuildJobs = (
       (payload) => {
         const job = payload.new as DurableBuildJob;
         if (job?.id && job.user_id === userId) {
-          onChange(job);
+          onChange(rememberBuildJob(job));
         }
       },
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status !== "SUBSCRIBED") return;
+      void loadLatestAccountBuildJob(userId)
+        .then((job) => {
+          if (job) onChange(job);
+        })
+        .catch((error) => {
+          console.error("Could not refresh build status after reconnect", error);
+        });
+    });
 
   return () => {
     void supabase.removeChannel(channel);
@@ -278,6 +307,7 @@ export const subscribeToActiveBuildJobs = (
 
 export const subscribeToBuildJob = (
   projectId: string,
+  userId: string,
   onChange: (job: DurableBuildJob) => void,
 ) => {
   const channel = supabase
@@ -292,10 +322,21 @@ export const subscribeToBuildJob = (
       },
       (payload) => {
         const job = payload.new as DurableBuildJob;
-        if (job?.id) onChange(job);
+        if (job?.id && job.user_id === userId) {
+          onChange(rememberBuildJob(job));
+        }
       },
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status !== "SUBSCRIBED") return;
+      void loadLatestBuildJob(projectId, userId)
+        .then((job) => {
+          if (job) onChange(job);
+        })
+        .catch((error) => {
+          console.error("Could not refresh project build status after reconnect", error);
+        });
+    });
 
   return () => {
     void supabase.removeChannel(channel);
