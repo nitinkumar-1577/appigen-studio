@@ -1,5 +1,5 @@
-import { createBackendManifest, type BackendManifest } from "@/lib/backend/backendManifest";
-import { planWebsitePages, type PlannedWebsitePage } from "./pageArchitecture";
+import { createBackendManifest, type BackendManifest } from "../backend/backendManifest.ts";
+import { planExistingWebsitePages, planWebsitePages, websitePageFilePath, type PlannedWebsitePage } from "./pageArchitecture.ts";
 
 export type RequirementSource = "explicit" | "inferred" | "assumption" | "suggestion";
 
@@ -156,6 +156,7 @@ interface CreateImplementationPlanOptions {
   existingFiles?: string[];
   existingDependencies?: string[];
   hasExistingProject?: boolean;
+  existingCode?: string;
   conversation?: Array<{ role: "user" | "assistant"; content: string }>;
 }
 
@@ -164,6 +165,7 @@ type NormalizedComplexity = "simple" | "moderate" | "complex";
 const STOP_WORDS = new Set([
   "the", "and", "for", "with", "that", "this", "from", "into", "have", "need", "want", "make", "build", "create",
   "app", "application", "website", "project", "please", "user", "users", "should", "able", "can", "will", "also",
+  "page", "pages", "route", "routes", "screen", "screens", "view", "views",
 ]);
 
 function slugify(value: string, fallback = "item") {
@@ -458,7 +460,8 @@ function requirementModuleScore(requirement: string, file: PlannedFile) {
   }
   if (/style|css|theme|responsive|layout|visual|dark|light/.test(requirement.toLowerCase()) && /styles\.css$/.test(file.path)) score += 5;
   if (/state|hook|persist|remember|toggle|filter|sort|calculate|preference/.test(requirement.toLowerCase()) && /\/hooks\/|\/lib\//.test(file.path)) score += 2;
-  if (/page|screen|view|dashboard|list|form|add|create|show|display|manage|note|notes|task|item|items|search|countdown|timer/.test(requirement.toLowerCase()) && /\/pages\/|App\.(tsx|jsx)$/.test(file.path)) score += 3;
+  if (/screen|dashboard|list|form|note|notes|task|item|items|search|countdown|timer/.test(requirement.toLowerCase()) && /\/pages\//.test(file.path)) score += 3;
+  if (/screen|add|create|show|display|manage|update|change|edit/.test(requirement.toLowerCase()) && /App\.(tsx|jsx)$/.test(file.path)) score += 3;
   if (/component|button|panel|card|control/.test(requirement.toLowerCase()) && /\/components\//.test(file.path)) score += 2;
   return score;
 }
@@ -554,20 +557,38 @@ function buildBlueprint(options: {
   reqs: string[];
   prompt: string;
   websitePages: PlannedWebsitePage[];
+  existingCode?: string;
 }): { architecture: ProjectArchitecture; blueprint: PlannedFile[] } {
-  const { category, complexity, signals, entities, isExisting, existingFiles, reqs, prompt, websitePages } = options;
+  const { category, complexity, signals, entities, isExisting, existingFiles, reqs, prompt, websitePages, existingCode = "" } = options;
   if (isExisting && existingFiles.length) {
     const existingSet = new Set(existingFiles);
     const targetPaths = uniqueStrings(reqs.flatMap((req) => modulesForRequirement(req, existingFiles.map((path) => ({ path, purpose: "" })), true)));
     const likely = targetPaths.length ? targetPaths : existingFiles.filter((path) => /src\/App\.(tsx|jsx)$|src\/styles\.css$|src\/pages\//.test(path)).slice(0, 6);
     const fallback = likely.length ? likely : existingFiles.slice(0, Math.min(6, existingFiles.length));
-    const blueprint = fallback.map((path) => ({ path, purpose: "Update existing project module to satisfy the requested follow-up changes." }));
+    const blueprint: PlannedFile[] = fallback.map((path) => ({ path, purpose: "Update existing project module to satisfy the requested follow-up changes." }));
+    const newRoutes = websitePages.filter((page) => page.source !== "existing");
+    const appPath = ["src/App.tsx", "src/App.jsx", "src/routes.tsx", "src/routes.jsx", "src/router.tsx"].find((path) => existingSet.has(path));
+    if (newRoutes.length && appPath && !blueprint.some((file) => file.path === appPath)) {
+      blueprint.push({ path: appPath, purpose: "Register only the explicitly requested new page while preserving all existing routes." });
+    }
+    for (const page of newRoutes) {
+      const path = websitePageFilePath(page);
+      if (!existingSet.has(path) && !blueprint.some((file) => file.path === path)) {
+        blueprint.push({ path, purpose: `${page.name} route (${page.path}) using the ${page.template} template. ${page.purpose}`, requirementIds: page.requirementIds });
+      }
+    }
+    if (newRoutes.length) {
+      const existingHeader = existingFiles.find((path) => /(?:site)?(?:header|nav|navigation)\.(?:tsx|jsx)$/i.test(path));
+      if (existingHeader && !blueprint.some((file) => file.path === existingHeader)) {
+        blueprint.push({ path: existingHeader, purpose: "Add navigation to the explicitly requested page while preserving current links." });
+      }
+    }
     return {
       architecture: {
         strategy: complexity === "simple" ? "focused-multi-file" : "modular-multi-screen",
         appShell: existingSet.has("src/App.tsx") ? "src/App.tsx" : existingSet.has("src/App.jsx") ? "src/App.jsx" : "src/App.tsx",
-        pages: blueprint.filter((file) => /\/pages\//.test(file.path)),
-        routes: [],
+        pages: uniqueStrings([...blueprint.filter((file) => /\/pages\//.test(file.path)).map((file) => file.path), ...websitePages.filter((page) => page.source !== "existing").map(websitePageFilePath)]).map((path) => blueprint.find((file) => file.path === path) ?? { path, purpose: "Existing website route page preserved by the current project." }),
+        routes: websitePages.map((page) => ({ path: page.path, pageId: page.id, template: page.template })),
         components: blueprint.filter((file) => /\/components\//.test(file.path)),
         hooks: blueprint.filter((file) => /\/hooks\//.test(file.path)),
         contexts: blueprint.filter((file) => /\/contexts?\//.test(file.path)),
@@ -586,19 +607,20 @@ function buildBlueprint(options: {
   const needsDomainLogic = complexity !== "simple" && (signals.game || /\b(calculate|calculator|validate|validation|rule|rules|score|scoring|price|total|convert|formula|parse)\b/i.test(combined));
   const needsStateHook = complexity === "complex" || (complexity === "moderate" && (signals.forms || signals.search || signals.game || reqs.length >= 5 || /\b(persist|remember|save preference|localstorage|workflow|stepper)\b/i.test(combined)));
   const needsComponents = complexity !== "simple" && (signals.multiPage || signals.charts || signals.forms || signals.game || reqs.length >= 5 || complexity === "complex");
-  const plannedRoutePages = websitePages.filter((page) => page.path !== "*" && page.path !== "/");
-  const needsPageSplit = (complexity !== "simple" && (signals.multiPage || reqs.length > 4 || (complexity === "complex" && (signals.game || signals.charts || signals.forms)))) || plannedRoutePages.length > 0;
+  const plannedRoutePages = websitePages.filter((page) => page.path !== "*");
+  const needsWebsiteRouting = plannedRoutePages.some((page) => page.path !== "/");
+  const needsPageSplit = (complexity !== "simple" && (signals.multiPage || reqs.length > 4 || (complexity === "complex" && (signals.game || signals.charts || signals.forms)))) || needsWebsiteRouting;
   const multiScreen = complexity !== "simple" && (signals.multiPage || (complexity === "complex" && reqs.length > 4));
 
   const appFile: PlannedFile = { path: "src/App.tsx", purpose: needsPageSplit ? "Application shell and top-level composition." : "Primary application shell and screen implementation." };
   const styleFile: PlannedFile = { path: "src/styles.css", purpose: "App-specific design tokens, layout rules, and responsive styling." };
   const pageSlug = slugify(signals.game ? "game" : category, "main");
   const pageFile: PlannedFile = { path: `src/pages/${pascalFromSlug(pageSlug)}Page.tsx`, purpose: "Primary screen composition and user-visible workflow." };
-  const websitePageFiles: PlannedFile[] = plannedRoutePages.map((page) => ({
-    path: `src/pages/${pascalFromSlug(page.id)}Page.tsx`,
+  const websitePageFiles: PlannedFile[] = plannedRoutePages.length > 1 ? plannedRoutePages.map((page) => ({
+    path: websitePageFilePath(page),
     purpose: `${page.name} route (${page.path}) using the ${page.template} template. ${page.purpose}`,
     requirementIds: page.requirementIds,
-  }));
+  })) : [];
   const notFoundFile: PlannedFile | null = websitePageFiles.length
     ? { path: "src/pages/NotFoundPage.tsx", purpose: "Render a clear not-found state with navigation back to a valid page." }
     : null;
@@ -636,7 +658,7 @@ function buildBlueprint(options: {
     .map((path) => [...coreFiles, ...websiteComponents, ...components, ...hooks, ...utils].find((file) => file.path === path)!)
     .filter(Boolean);
 
-  const strategy = plannedRoutePages.length > 0 || multiScreen
+  const strategy = needsWebsiteRouting || multiScreen
     ? "modular-multi-screen"
     : blueprint.length <= 2
       ? "single-screen"
@@ -673,6 +695,7 @@ export function createImplementationPlan({
   existingFiles = [],
   existingDependencies = [],
   hasExistingProject = existingFiles.length > 0,
+  existingCode = "",
   conversation = [],
 }: CreateImplementationPlanOptions): { architecture: ProjectArchitecture; implementationPlan: ImplementationPlan } {
   const latestPrompt = prompt.trim();
@@ -696,8 +719,10 @@ export function createImplementationPlan({
   const entities = extractEntities(contextText);
   const clarifications = identifyClarifications(latestPrompt, signals, hasExistingProject);
   const assumptions = inferAssumptions(latestPrompt, signals, hasExistingProject, clarifications);
-  const websitePages = hasExistingProject ? [] : planWebsitePages(contextText, requirements, category);
-  const { architecture, blueprint } = buildBlueprint({ category, complexity: normalizedComplexity, signals, entities, isExisting: hasExistingProject, existingFiles, reqs: requirements, prompt: contextText, websitePages });
+  const websitePages = hasExistingProject
+    ? planExistingWebsitePages(latestPrompt, requirements, existingCode)
+    : planWebsitePages(contextText, requirements, category);
+  const { architecture, blueprint } = buildBlueprint({ category, complexity: normalizedComplexity, signals, entities, isExisting: hasExistingProject, existingFiles, reqs: requirements, prompt: contextText, websitePages, existingCode });
   architecture.existingDependencies = existingDependencies;
   const trace = createTrace(requirements, blueprint, hasExistingProject);
   const requirementIds = trace.map((item) => item.id);

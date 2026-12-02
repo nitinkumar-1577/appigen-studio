@@ -1,4 +1,4 @@
-import type { BuildFileProgress } from "./buildWorkflow";
+import type { BuildFileProgress } from "./buildWorkflow.ts";
 
 export type BuildActivityStatus = "running" | "success" | "error" | "stopped";
 

@@ -144,6 +144,30 @@ type AppigenRuntimeTables = {
     { user_id: string; app_preferences: Json; generation_settings: Json; accent_color: string | null; updated_at: string },
     { user_id: string; app_preferences: Json; generation_settings: Json; accent_color?: string | null; updated_at?: string }
   >;
+  appigen_memory_messages: RuntimeTable<
+    { id: string; user_id: string; conversation_key: string; project_id: string | null; source_table: "projects" | "studio_sessions"; source_record_id: string; source_message_id: string; message_ordinal: number; role: "user" | "assistant" | "system" | "tool"; content: string; message_timestamp: string | null; source_hash: string; source_metadata: Json; indexed_at: string },
+    { id?: string; user_id: string; conversation_key: string; project_id?: string | null; source_table: "projects" | "studio_sessions"; source_record_id: string; source_message_id: string; message_ordinal: number; role: "user" | "assistant" | "system" | "tool"; content: string; message_timestamp?: string | null; source_hash: string; source_metadata?: Json; indexed_at?: string }
+  >;
+  appigen_conversation_summaries: RuntimeTable<
+    { id: string; user_id: string; conversation_key: string; project_id: string | null; summary: string; key_decisions: Json; unresolved_items: Json; referenced_entities: Json; source_message_count: number; source_watermark: string | null; summary_version: number; created_at: string; updated_at: string },
+    { id?: string; user_id: string; conversation_key: string; project_id?: string | null; summary?: string; key_decisions?: Json; unresolved_items?: Json; referenced_entities?: Json; source_message_count?: number; source_watermark?: string | null; summary_version?: number; created_at?: string; updated_at?: string }
+  >;
+  appigen_user_memories: RuntimeTable<
+    { id: string; user_id: string; category: string; memory_key: string; memory_value: string; confidence: number; status: "active" | "superseded"; source_refs: Json; last_confirmed_at: string | null; created_at: string; updated_at: string },
+    { id?: string; user_id: string; category: string; memory_key: string; memory_value: string; confidence?: number; status?: "active" | "superseded"; source_refs?: Json; last_confirmed_at?: string | null; created_at?: string; updated_at?: string }
+  >;
+  appigen_project_knowledge: RuntimeTable<
+    { id: string; user_id: string; project_id: string; project_updated_at: string | null; indexed_project_updated_at: string | null; indexed_code_hash: string | null; summary: string; inventory: Json; source_refs: Json; index_status: "pending" | "processing" | "ready" | "stale" | "failed"; last_error: string | null; indexed_at: string | null; created_at: string; updated_at: string },
+    { id?: string; user_id: string; project_id: string; project_updated_at?: string | null; indexed_project_updated_at?: string | null; indexed_code_hash?: string | null; summary?: string; inventory?: Json; source_refs?: Json; index_status?: "pending" | "processing" | "ready" | "stale" | "failed"; last_error?: string | null; indexed_at?: string | null; created_at?: string; updated_at?: string }
+  >;
+  appigen_product_knowledge: RuntimeTable<
+    { id: string; product_key: string; version: string; content: string; source_paths: Json; source_hash: string; verified_at: string; is_active: boolean; created_at: string },
+    { id?: string; product_key: string; version: string; content: string; source_paths?: Json; source_hash: string; verified_at?: string; is_active?: boolean; created_at?: string }
+  >;
+  appigen_memory_jobs: RuntimeTable<
+    { id: string; user_id: string; job_type: string; conversation_key: string | null; project_id: string | null; idempotency_key: string; payload: Json; status: string; attempts: number; max_attempts: number; next_run_at: string; last_error: string | null; created_at: string; updated_at: string; processed_at: string | null; lease_token: string | null; lease_until: string | null; heartbeat_at: string | null },
+    { id?: string; user_id: string; job_type: string; conversation_key?: string | null; project_id?: string | null; idempotency_key: string; payload?: Json; status?: string; attempts?: number; max_attempts?: number; next_run_at?: string; last_error?: string | null; created_at?: string; updated_at?: string; processed_at?: string | null; lease_token?: string | null; lease_until?: string | null; heartbeat_at?: string | null }
+  >;
 };
 
 type AppigenRuntimeFunctions = {
@@ -158,6 +182,10 @@ type AppigenRuntimeFunctions = {
   submit_appigen_build_prompt_update: {
     Args: { p_job_id: string; p_prompt: string; p_messages: Json };
     Returns: Json;
+  };
+  search_appigen_memory_messages: {
+    Args: { p_query: string; p_project_id: string | null; p_limit: number };
+    Returns: Array<{ id: string; project_id: string | null; conversation_key: string; role: string; content: string; message_timestamp: string | null; source_table: string; source_message_id: string; relevance: number }>;
   };
 };
 

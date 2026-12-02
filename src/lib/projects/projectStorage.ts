@@ -1,11 +1,12 @@
-import type { ProjectMemory } from "./projectMemory";
-import { normalizeProjectMemory } from "./projectMemory";
-import type { ChangeRecord } from "./changeTracking";
-import type { BuildActivity, BuildActivityEvent } from "./conversationActivity";
+import type { ProjectMemory } from "./projectMemory.ts";
+import { normalizeProjectMemory } from "./projectMemory.ts";
+import type { ChangeRecord } from "./changeTracking.ts";
+import type { BuildActivity, BuildActivityEvent } from "./conversationActivity.ts";
 
 export type MessageFeedback = "up" | "down" | null;
 
 export type ChatMessage = {
+  id?: string;
   role: "user" | "assistant";
   content: string;
   timestamp: number;

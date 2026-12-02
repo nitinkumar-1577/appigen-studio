@@ -5,7 +5,7 @@ import {
   saveAccountSettings,
 } from "@/lib/accountSettingsSync";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { X, Moon, Sun, Monitor, Sliders } from "lucide-react";
+import { X, Moon, Sun, Monitor, Sliders, Save, Trash2, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import {
@@ -19,11 +19,89 @@ import {
   saveGenerationSettings,
   type AppPreferences,
 } from "@/lib/appPreferences";
+import { correctUserMemory, deleteUserMemory, loadUserMemories, type UserMemory } from "@/lib/projects/memoryRepository";
 
 interface SettingsPanelProps {
   open: boolean;
   onClose: () => void;
 }
+
+const MemorySettingsSection = ({ userId, enabled }: { userId?: string; enabled: boolean }) => {
+  const [memories, setMemories] = useState<UserMemory[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    if (!enabled || !userId) {
+      setMemories([]);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    void loadUserMemories(userId, 100)
+      .then((items) => { if (active) setMemories(items); })
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Memories could not be loaded."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [enabled, userId]);
+
+  const saveMemory = async (memory: UserMemory) => {
+    const value = (drafts[memory.id] ?? memory.memory_value).trim();
+    if (!userId || !value) return;
+    setBusyId(memory.id);
+    setError("");
+    try {
+      const saved = await correctUserMemory(userId, memory.id, value);
+      if (!saved) throw new Error("This memory is no longer available on your account.");
+      setMemories((current) => current.map((item) => item.id === memory.id ? { ...item, memory_value: value, confidence: 1, last_confirmed_at: new Date().toISOString() } : item));
+      setDrafts((current) => { const next = { ...current }; delete next[memory.id]; return next; });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Memory could not be updated.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const removeMemory = async (memory: UserMemory) => {
+    if (!userId) return;
+    setBusyId(memory.id);
+    setError("");
+    try {
+      await deleteUserMemory(userId, memory.id);
+      setMemories((current) => current.filter((item) => item.id !== memory.id));
+      setDrafts((current) => { const next = { ...current }; delete next[memory.id]; return next; });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Memory could not be deleted.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Section title="AppiGen Memory" hint="Review, correct, or remove facts remembered from your account.">
+      {!userId ? <p className="text-xs text-muted-foreground">Sign in to manage account memories.</p> : null}
+      {loading ? <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading your memories…</p> : null}
+      {userId && !loading && memories.length === 0 && !error ? <p className="text-xs text-muted-foreground">No long-term memories are stored yet.</p> : null}
+      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+      <ul className="max-h-64 space-y-3 overflow-auto pr-1">
+        {memories.map((memory) => (
+          <li key={memory.id} className="rounded-xl border border-border/70 bg-background/50 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{memory.category} · {memory.memory_key}</span>
+              <button type="button" onClick={() => void removeMemory(memory)} disabled={busyId === memory.id} aria-label={`Delete memory ${memory.memory_key}`} className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /></button>
+            </div>
+            <textarea aria-label={`Memory value ${memory.memory_key}`} value={drafts[memory.id] ?? memory.memory_value} onChange={(event) => setDrafts((current) => ({ ...current, [memory.id]: event.target.value }))} rows={2} maxLength={1200} className="w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none" />
+            {drafts[memory.id] !== undefined && drafts[memory.id] !== memory.memory_value ? <button type="button" onClick={() => void saveMemory(memory)} disabled={busyId === memory.id || !drafts[memory.id]?.trim()} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"><Save className="h-3 w-3" /> Save correction</button> : null}
+          </li>
+        ))}
+      </ul>
+      <p className="text-[11px] text-muted-foreground">Memories are private to your account. Source message history remains separate and is not replaced by these notes.</p>
+    </Section>
+  );
+};
 
 export const SettingsPanel = ({ open, onClose }: SettingsPanelProps) => {
   const { session, accent } = useApp();
@@ -337,6 +415,8 @@ export const SettingsPanel = ({ open, onClose }: SettingsPanelProps) => {
               onChange={(telemetry) => update({ telemetry })}
             />
           </Section>
+
+          <MemorySettingsSection userId={session?.user?.id} enabled={open} />
 
           <p className="text-[11px] text-muted-foreground">
             Model behavior and content safety are configured in{" "}

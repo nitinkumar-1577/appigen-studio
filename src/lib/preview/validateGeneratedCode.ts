@@ -22,6 +22,14 @@ function bracketsBalanced(source: string): boolean {
   let lineComment = false;
   let blockComment = false;
 
+  const isJsxText = (index: number) => {
+    const open = source.lastIndexOf("<", index);
+    const close = source.lastIndexOf(">", index);
+    if (open < 0 || close <= open) return false;
+    const tag = source.slice(open, close + 1).trim();
+    return !tag.startsWith("</") && !tag.endsWith("/>");
+  };
+
   for (let i = 0; i < source.length; i++) {
     const char = source[i];
     const next = source[i + 1];
@@ -52,6 +60,8 @@ function bracketsBalanced(source: string): boolean {
     } else if (char === "/" && next === "*") {
       blockComment = true;
       i++;
+    } else if ((char === '"' || char === "'") && isJsxText(i)) {
+      continue;
     } else if (char === '"' || char === "'") {
       quote = char;
     } else if (char === "`") {

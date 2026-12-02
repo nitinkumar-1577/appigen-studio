@@ -25,6 +25,94 @@ describe("Appigen v126 provider and review behavior", () => {
     };
   ({ providerErrorCode, providerErrorMetadata, incrementalReviewResponse, splitPromptIntoChunks, mergeProjectFiles, providerRequestBody, providerStreamingRequest, providerFallbackOrder, executeProviderFailover, isProviderUnavailable, relevantProjectSource, outputTokenBudget, validatePlannedFiles,ensureAppStylesImport, responseRegenerationInstruction } = await import("./index.ts"));
   });
+
+  const routePlan = {
+    fileBlueprint: [
+      "src/App.tsx", "src/styles.css", "src/pages/HomePage.tsx", "src/pages/ProductsPage.tsx",
+      "src/pages/ProductDetailPage.tsx", "src/pages/ArticlesPage.tsx", "src/pages/ArticleDetailPage.tsx",
+      "src/pages/NotFoundPage.tsx", "src/components/SiteHeader.tsx",
+    ].map((path) => ({ path })),
+    architecture: { appShell: "src/App.tsx" },
+    specification: { pages: [
+      { id: "home", path: "/", template: "home", componentName: "HomePage", filePath: "src/pages/HomePage.tsx" },
+      { id: "products", path: "/products", template: "product-grid", componentName: "ProductsPage", filePath: "src/pages/ProductsPage.tsx" },
+      { id: "product-detail", path: "/products/:slug", template: "product-detail", componentName: "ProductDetailPage", filePath: "src/pages/ProductDetailPage.tsx" },
+      { id: "articles", path: "/articles", template: "listing", componentName: "ArticlesPage", filePath: "src/pages/ArticlesPage.tsx" },
+      { id: "article-detail", path: "/articles/:slug", template: "detail", componentName: "ArticleDetailPage", filePath: "src/pages/ArticleDetailPage.tsx" },
+      { id: "not-found", path: "*", template: "not-found", componentName: "NotFoundPage", filePath: "src/pages/NotFoundPage.tsx" },
+    ] },
+  };
+  const validRouteProject = () => [
+    "// FILE: src/App.tsx",
+    'import { BrowserRouter, Routes, Route } from "react-router-dom";',
+    'import HomePage from "./pages/HomePage";',
+    'import ProductsPage from "./pages/ProductsPage";',
+    'import ProductDetailPage from "./pages/ProductDetailPage";',
+    'import ArticlesPage from "./pages/ArticlesPage";',
+    'import ArticleDetailPage from "./pages/ArticleDetailPage";',
+    'import NotFoundPage from "./pages/NotFoundPage";',
+    'import SiteHeader from "./components/SiteHeader";',
+    'export default function App() { return <BrowserRouter><SiteHeader /><Routes><Route path="/" element={<HomePage />} /><Route path="/products" element={<ProductsPage />} /><Route path="/products/:slug" element={<ProductDetailPage />} /><Route path="/articles" element={<ArticlesPage />} /><Route path="/articles/:slug" element={<ArticleDetailPage />} /><Route path="*" element={<NotFoundPage />} /></Routes></BrowserRouter>; }',
+    "// FILE: src/styles.css",
+    "body { margin: 0; }",
+    "// FILE: src/components/SiteHeader.tsx",
+    'import { Link } from "react-router-dom"; export default function SiteHeader() { return <nav><Link to="/">Home</Link><Link to="/products">Products</Link><Link to="/products/quiet-book">Featured book</Link><Link to="/articles">Articles</Link></nav>; }',
+    "// FILE: src/pages/HomePage.tsx",
+    'export default function HomePage() { return <main><h1>Books for curious readers</h1><p>Explore a considered collection.</p></main>; }',
+    "// FILE: src/pages/ProductsPage.tsx",
+    'import { Link } from "react-router-dom"; export default function ProductsPage() { return <main><h1>Book catalog</h1><Link to="/products/quiet-book">Open Quiet Book</Link><button onClick={() => {}}>Add to basket</button></main>; }',
+    "// FILE: src/pages/ProductDetailPage.tsx",
+    'import { useParams } from "react-router-dom"; export default function ProductDetailPage() { const { slug } = useParams(); return <main><h1>Product detail</h1><p>{slug}</p></main>; }',
+    "// FILE: src/pages/ArticlesPage.tsx",
+    'import { Link } from "react-router-dom"; export default function ArticlesPage() { return <main><h1>Reading journal</h1><Link to="/articles/reading-guide">Read guide</Link></main>; }',
+    "// FILE: src/pages/ArticleDetailPage.tsx",
+    'import { useParams } from "react-router-dom"; export default function ArticleDetailPage() { const { slug } = useParams(); return <main><h1>Article story</h1><p>{slug}</p></main>; }',
+    "// FILE: src/pages/NotFoundPage.tsx",
+    'import { Link } from "react-router-dom"; export default function NotFoundPage() { return <main><h1>Page not found</h1><Link to="/">Return home</Link></main>; }',
+  ].join("\n");
+
+  it("validates a complete website route table, component map, navigation, and dynamic details", () => {
+    expect(validatePlannedFiles(validRouteProject(), routePlan)).toBeNull();
+  });
+
+  it("does not count route-looking comments or plain strings as route registration", () => {
+    const source = validRouteProject()
+      .replace('<Route path="/articles/:slug" element={<ArticleDetailPage />} />', "")
+      .replace('export default function App()', '/* <Route path="/articles/:slug" element={<ArticleDetailPage />} /> */ const unused = "/articles/:slug"; export default function App()');
+    expect(validatePlannedFiles(source, routePlan)).toContain("missing route registrations for: /articles/:slug");
+  });
+
+  it("rejects routes rendered by the wrong page component", () => {
+    const source = validRouteProject().replace('<Route path="/products" element={<ProductsPage />} />', '<Route path="/products" element={<HomePage />} />');
+    expect(validatePlannedFiles(source, routePlan)).toContain("must render ProductsPage");
+  });
+
+  it("rejects a missing page import, missing export, or omitted component file", () => {
+    const withoutImport = validRouteProject().replace('import ProductsPage from "./pages/ProductsPage";\n', "");
+    expect(validatePlannedFiles(withoutImport, routePlan)).toContain("must import ProductsPage");
+    const withoutExport = validRouteProject().replace("export default function ProductsPage()", "function ProductsPage()");
+    expect(validatePlannedFiles(withoutExport, routePlan)).toContain("is not exported");
+    const withoutFile = validRouteProject().replace(/\/\/ FILE: src\/pages\/ProductsPage\.tsx[\s\S]*?(?=\/\/ FILE:)/, "");
+    expect(validatePlannedFiles(withoutFile, routePlan)).toContain("missing planned files");
+  });
+
+  it("rejects dead navigation links", () => {
+    const source = validRouteProject().replace('<Link to="/articles">Articles</Link>', '<Link to="/articles-archive">Articles</Link>');
+    expect(validatePlannedFiles(source, routePlan)).toContain("navigation points to unregistered route /articles-archive");
+  });
+
+  it("requires dynamic detail pages to read route parameters", () => {
+    const source = validRouteProject().replace('const { slug } = useParams(); return <main><h1>Product detail</h1><p>{slug}</p></main>;', 'return <main><h1>Product detail</h1><p>Example</p></main>;');
+    expect(validatePlannedFiles(source, routePlan)).toContain("does not read its route parameters");
+  });
+
+  it("requires distinct product, article, and not-found page content", () => {
+    const productListing = 'import { Link } from "react-router-dom"; export default function ProductsPage() { return <main><h1>Book catalog</h1><Link to="/products/quiet-book">Open Quiet Book</Link><button onClick={() => {}}>Add to basket</button></main>; }';
+    const duplicatedHome = validRouteProject().replace(/\/\/ FILE: src\/pages\/HomePage\.tsx\n[^\n]+/, `// FILE: src/pages/HomePage.tsx\n${productListing.replace("ProductsPage", "HomePage")}`);
+    expect(validatePlannedFiles(duplicatedHome, routePlan)).toContain("Distinct website routes must render distinct page content");
+    const missingNotFound = validRouteProject().replace('<Route path="*" element={<NotFoundPage />} />', "");
+    expect(validatePlannedFiles(missingNotFound, routePlan)).toContain("missing route registrations for: *");
+  });
   it("requests real token streaming from the configured chat provider", () => {
     const request = providerStreamingRequest("groq", "test-key", {
       model: "test-model",

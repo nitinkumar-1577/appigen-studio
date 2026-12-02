@@ -1,4 +1,4 @@
-import { parseFileMarkers } from "@/lib/preview/parseFileMarkers";
+import { parseFileMarkers } from "../preview/parseFileMarkers.ts";
 
 export interface FileChange {
   path: string;

@@ -75,7 +75,9 @@ PROJECT STRUCTURE (adaptive, required minimums):
 - src/styles.css: app-specific design tokens and responsive styles; import "./styles.css" from src/App.tsx.
 - Create src/pages, src/components, src/hooks, src/lib, src/data, or context files only when they are needed by the requested product and plan. Small products should stay simple; complex products should be modular.
 - Every planned file in the implementation blueprint must exist and serve a purpose. Do not create empty, duplicate, or ceremonial files.
-- When the build brief lists website routes, implement each route as its planned page/template, wire working navigation to those exact paths, reuse the planned site header/footer, and render the planned not-found page for unknown paths. Do not collapse distinct routes into one identical screen.
+- When the build brief lists website routes, implement each as the specified template with its own content and the exact component/file mapping. Register literal paths in React Router using <Route path="..." element={<PlannedComponent />} />; never satisfy a route by placing its path in a comment, text, or an unused constant. Keep product/article listing and detail pages separate, read dynamic :params with useParams(), and register the planned * not-found component.
+- Compose multi-page websites from shared layout, responsive header/navigation, optional footer, reusable sections, and page-specific content. Product grids, product details, article listings, article details, and not-found pages need distinct layouts and working links. Keep a single-page portfolio as one focused page. Include only pages and sections requested or directly relevant to the site type.
+- For an existing website edit, preserve the current route table and every unaffected page/component. Add only the explicitly requested missing route; import its new page component into the existing route entry and keep existing paths and navigation intact.
 - Keep meaningful workflows and domain rules separate from presentation when the product complexity warrants it.
 
 MODULE RULES:
@@ -316,9 +318,99 @@ export function validatePlannedFiles(
       const end = markers[index + 1]?.index ?? source.length;
       return [match[1].trim(), source.slice(start, end)];
     }));
-    const routeSource = [...files].filter(([path]) => /(?:^src\/App\.(?:tsx|jsx)$|^src\/routes?\.[jt]sx?$)/.test(path)).map(([, content]) => content).join("\n");
-    const missingRoutes = websitePages.filter((page) => !routeSource.includes(JSON.stringify(page.path))).map((page) => String(page.path));
+    const architecture = isRecord(implementationPlan) && isRecord(implementationPlan.architecture)
+      ? implementationPlan.architecture
+      : null;
+    const plannedEntry = architecture && typeof architecture.appShell === "string" ? architecture.appShell : "src/App.tsx";
+    const entryPath = files.has(plannedEntry) ? plannedEntry : ["src/App.tsx", "src/App.jsx", "src/routes.tsx", "src/routes.jsx", "src/router.tsx"].find((path) => files.has(path));
+    if (!entryPath) return "The generated website has no route entry file.";
+    const routeContent = files.get(entryPath) ?? "";
+    const routeSource = routeContent.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "").replace(/(^|\n)\s*\/\/[^\n]*/g, "$1");
+    const imports = new Map<string, string>();
+    const resolveFile = (from: string, specifier: string): string | undefined => {
+      let target = specifier.startsWith("@/") ? `src/${specifier.slice(2)}` : `${from.slice(0, from.lastIndexOf("/") + 1)}${specifier}`;
+      const parts: string[] = [];
+      for (const part of target.split("/")) {
+        if (!part || part === ".") continue;
+        if (part === "..") parts.pop(); else parts.push(part);
+      }
+      target = parts.join("/").replace(/\.(tsx?|jsx?)$/, "");
+      return [target, ...[".tsx", ".ts", ".jsx", ".js", ".css"].map((extension) => target + extension)].find((path) => files.has(path));
+    };
+    for (const match of routeSource.matchAll(/import\s+(?:type\s+)?([\w$]+|\{[^}]+\})\s+from\s*["']([^"']+)["']/g)) {
+      const target = resolveFile(entryPath, match[2]);
+      if (!target) continue;
+      const binding = match[1].trim();
+      if (binding.startsWith("{")) {
+        for (const part of binding.slice(1, -1).split(",")) {
+          const [imported, local] = part.trim().split(/\s+as\s+/);
+          if (local || imported) imports.set((local || imported).trim(), target);
+        }
+      } else imports.set(binding, target);
+    }
+    const routeRecords: Array<{ path: string; component?: string }> = [];
+    for (const match of routeSource.matchAll(/<Route\b([^>]*)>/gs)) {
+      const attrs = match[1];
+      const path = attrs.match(/\bpath\s*=\s*["']([^"']+)["']/)?.[1];
+      if (path === undefined) continue;
+      const component = attrs.match(/\belement\s*=\s*\{\s*<([\w$]+)/)?.[1]
+        ?? attrs.match(/\bcomponent\s*=\s*\{\s*([\w$]+)/)?.[1];
+      routeRecords.push({ path, component });
+    }
+    const seenRoutes = new Set<string>();
+    for (const route of routeRecords) {
+      if (seenRoutes.has(route.path)) return `The generated website registers route ${route.path} more than once.`;
+      seenRoutes.add(route.path);
+    }
+    const missingRoutes = websitePages.filter((page) => !seenRoutes.has(String(page.path))).map((page) => String(page.path));
     if (missingRoutes.length) return `The generated website is missing route registrations for: ${missingRoutes.join(", ")}.`;
+
+    const routeByPath = new Map(routeRecords.map((route) => [route.path, route]));
+    const pageContents: Array<{ path: string; content: string; page: Record<string, unknown> }> = [];
+    for (const page of websitePages) {
+      const routePath = String(page.path);
+      const route = routeByPath.get(routePath)!;
+      const componentName = typeof page.componentName === "string" ? page.componentName : undefined;
+      const filePath = typeof page.filePath === "string" ? page.filePath : undefined;
+      if (componentName && route.component !== componentName) {
+        return `Website route ${routePath} must render ${componentName}; found ${route.component ?? "no page component"}.`;
+      }
+      if (componentName && filePath) {
+        const pageContent = files.get(filePath);
+        if (!pageContent) return `Website route ${routePath} is missing its page component file ${filePath}.`;
+        if (imports.get(componentName) !== filePath) return `Website route ${routePath} must import ${componentName} from ${filePath}.`;
+        const hasDefault = new RegExp(`\\bexport\\s+default\\s+(?:function\\s+${componentName}\\b|${componentName}\\b)`).test(pageContent);
+        const hasNamed = new RegExp(`\\bexport\\s+(?:function|const|class)\\s+${componentName}\\b`).test(pageContent);
+        if (!hasDefault && !hasNamed) return `Website page component ${componentName} is not exported by ${filePath}.`;
+        pageContents.push({ path: filePath, content: pageContent, page });
+        if (page.template === "product-detail" || page.template === "detail") {
+          if (!/\buseParams\s*\(|\bparams\s*[:=]/.test(pageContent)) return `Dynamic website route ${routePath} does not read its route parameters.`;
+        }
+      }
+    }
+
+    const normalizePage = (content: string, page: Record<string, unknown>) => content
+      .replace(/^\s*import\s+[^;\n]+;?\s*$/gm, "")
+      .replace(/\bexport\s+default\s+function\s+\w+/g, "export default function PAGE")
+      .replace(/\bexport\s+function\s+\w+/g, "export function PAGE")
+      .replace(/\bexport\s+const\s+\w+/g, "export const PAGE")
+      .replace(new RegExp(String(page.componentName ?? "(?!)"), "g"), "PAGE")
+      .replace(/\s+/g, " ").trim();
+    const normalizedPages = pageContents.filter((item) => item.page.path !== "*").map((item) => normalizePage(item.content, item.page));
+    if (new Set(normalizedPages).size !== normalizedPages.length) return "Distinct website routes must render distinct page content.";
+
+    const routeMatches = (target: string) => websitePages.some((page) => {
+      const pattern = String(page.path);
+      if (pattern === "*") return false;
+      const expression = pattern.split("/").map((segment) => segment.startsWith(":") ? "[^/]+" : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("/");
+      return new RegExp(`^${expression}/?$`).test(target);
+    });
+    const links = [...files.values()].flatMap((content) => {
+      const visibleCode = content.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "").replace(/(^|\n)\s*\/\/[^\n]*/g, "$1");
+      return [...visibleCode.matchAll(/\b(?:to|href)\s*=\s*["']([^"']+)["']|\b(?:to|href)\s*:\s*["']([^"']+)["']/g)].map((match) => match[1] ?? match[2]);
+    }).filter((href) => href.startsWith("/") && href !== "//");
+    const brokenLink = links.find((href) => !routeMatches(href));
+    if (brokenLink) return `Website navigation points to unregistered route ${brokenLink}.`;
   }
 
   return null;
@@ -734,8 +826,8 @@ async function groqJSON(apiKey: string, model: string, sys: string, user: string
     reasoning_effort: "low",
     response_format: { type: "json_object" },
   }, { timeoutMs: 25000 });
-  const raw = data?.choices?.[0]?.message?.content ?? "{}";
-  try { return JSON.parse(raw); } catch { return {}; }
+  const raw = data?.choices?.[0]?.message?.content;
+  try { return JSON.parse(typeof raw === "string" ? raw : "{}"); } catch { return {}; }
 }
 
 function titleCaseWord(word: string) {
@@ -871,6 +963,7 @@ function enhanceAndPlan(_apiKey: string, userPrompt: string, stage?: string, exi
     existingFiles,
     existingDependencies,
     hasExistingProject: Boolean(existingCode),
+    existingCode,
     conversation,
   });
   const spec = implementationPlan.specification;
@@ -882,7 +975,7 @@ function enhanceAndPlan(_apiKey: string, userPrompt: string, stage?: string, exi
     `Product purpose: ${spec.purpose}`,
     `Primary users/goals: ${spec.targetUsers.map((user) => `${user.role}: ${user.goals.join("; ")}`).join(" | ") || "Primary user"}`,
     `Explicit requirements: ${spec.explicitRequirements.join(" | ") || userPrompt}`,
-    spec.pages.length ? `Required website routes/templates (implement distinct content per route and a real not-found route):\n${spec.pages.map((page) => `${page.path} -> ${page.name} [${page.template}] sections: ${page.sections.join(", ")}; ${page.purpose}`).join("\n")}` : "",
+    spec.pages.length ? `${existingCode ? "Existing website route map (keep existing component files unchanged unless the latest request names them; add only explicitly requested new routes):" : "Required website routes/templates (implement each mapped page with distinct content):"}\n${spec.pages.map((page) => `${page.path} -> ${page.componentName ?? "component"} in ${page.filePath ?? "existing project module"} [${page.template}] sections: ${page.sections.join(", ")}; ${page.purpose}${page.source === "existing" ? " (existing route: preserve its current implementation)" : " (new requested route)"}`).join("\n")}` : "",
     `Requirement trace: ${implementationPlan.requirementTrace.map((item) => `${item.id} -> ${item.modules.join(", ")} :: ${item.expectedBehavior}`).join(" | ")}`,
     `Implementation roadmap: ${implementationPlan.steps.join(" -> ")}`,
     `Feature file blueprint: ${implementationPlan.fileBlueprint.map((file) => `${file.path} — ${file.purpose}`).join("; ")}`,
@@ -1172,7 +1265,7 @@ async function createModelAssistedPlan(providers: Providers, preferred: Provider
     const unique = [...new Map([...blueprint, ...routeFiles].map((file) => [file.path, file])).values()].slice(0, 16);
     if (!unique.some((file) => file.path === "src/App.tsx" || file.path === "src/App.jsx")) return fallback;
     const strings = (key: string, defaultValue: string[]) => Array.isArray(candidate[key])
-      ? (candidate[key] as unknown[]).filter((item): item is string => typeof item === "string" && item.trim()).slice(0, 16)
+      ? (candidate[key] as unknown[]).filter((item): item is string => typeof item === "string" && Boolean(item.trim())).slice(0, 16)
       : defaultValue;
     const fileBlueprint = unique.map((file) => {
       const modules = [file.path];
@@ -1798,13 +1891,13 @@ async function answerProjectQuestion(
   conversation: ConversationTurn[],
   system?: string,
   model?: string,
-  extraContext?: { understandingText?: string; memoryText?: string; changeText?: string; responseLanguage?: string; intent?: string },
+    extraContext?: { understandingText?: string; memoryText?: string; changeText?: string; responseLanguage?: string; intent?: string; webSearchText?: string; awarenessText?: string },
 ) {
   const result = await executeProviderFailover(providers, requested, async (provider, timeoutMs) => {
     const models = getProviderConfig(provider).models.map((entry) => entry.id);
     const chatModel = modelForTask(models, model, getDefaultModel(provider), "chat");
     const context = code ? relevantProjectSource(code, prompt) : "(This is a general conversation before a project has been created.)";
-    const projectMemoryBlock = [extraContext?.understandingText, extraContext?.memoryText, extraContext?.changeText].filter(Boolean).join("\n\n");
+    const projectMemoryBlock = [extraContext?.understandingText, extraContext?.memoryText, extraContext?.changeText, extraContext?.awarenessText].filter(Boolean).join("\n\n");
    
     const langRule = responseLanguageContract({ responseLanguage: extraContext?.responseLanguage });
     const intentRule = extraContext?.intent ? `Detected intent: ${extraContext.intent}.` : "";
@@ -1851,6 +1944,7 @@ async function answerProjectQuestionStream(
     conversationUnderstanding?: string;
     responseRegeneration?: boolean;
     webSearchText?: string;
+    awarenessText?: string;
     webSearchSources?: Array<{ title: string; url: string }>;
     webSearchStatus?: "success" | "warning" | "error";
 webSearchMessage?: string;
@@ -1880,6 +1974,7 @@ webSearchMessage?: string;
   extraContext?.understandingText,
   extraContext?.memoryText,
   extraContext?.changeText,
+  extraContext?.awarenessText,
 ].filter(Boolean).join("\n\n");
 
 const conversationHistoryBlock = selectConversationHistory(
@@ -2386,6 +2481,9 @@ let webSearchMessage: string | undefined;
           intent: typeof body.intent === "string"
             ? body.intent
             : undefined,
+          awarenessText: typeof body.assistantAwarenessContext === "string"
+            ? body.assistantAwarenessContext.slice(0, 12000)
+            : undefined,
           conversationUnderstanding,
           responseRegeneration: body.responseRegeneration === true,
                webSearchText,
@@ -2403,7 +2501,7 @@ webSearchMessage,
       return jsonResponse({ ...generated, mode, requestedProvider: provider });
     }
 
-    if (mode !== "plan" && providerFallbackOrder(providers, provider).length === 0) {
+    if (providerFallbackOrder(providers, provider).length === 0) {
       return jsonResponse({
         error: `${providerLabel(provider)} is not configured. Set ${secretNamesFor(provider)[0]} in Supabase Edge Function secrets.`,
       }, 500);
@@ -2440,7 +2538,7 @@ webSearchMessage,
       let reviewed;
       try {
         reviewed = await executeProviderFailover(providers, provider, async (candidate, timeoutMs) => {
-          const reviewResult = await reviewAndImproveCode(providers, candidate, prompt, code, body.plan, body.model, timeoutMs);
+          const reviewResult = await reviewAndImproveCode(providers, candidate, prompt, code, body.plan, typeof body.model === "string" ? body.model : undefined, timeoutMs);
           const reviewedCode = reviewResult.code;
           const reviewValidation = validateGeneratedCode(reviewedCode, requireArchitecture) || (requireArchitecture ? validatePlannedFiles(reviewedCode, body.plan) : null);
           if (reviewValidation) throw new Error(`${providerLabel(candidate)} review returned invalid project code: ${reviewValidation}`);

@@ -1,4 +1,4 @@
-import { parseFileMarkers } from "@/lib/preview/parseFileMarkers";
+import { parseFileMarkers } from "../preview/parseFileMarkers.ts";
 
 export type FileRole = "entry" | "page" | "component" | "hook" | "context" | "util" | "style" | "data" | "config" | "api" | "backend" | "test" | "asset" | "other";
 export type ProjectArea = "frontend" | "state" | "domain" | "styling" | "routing" | "data" | "api" | "backend" | "auth" | "config" | "test" | "other";

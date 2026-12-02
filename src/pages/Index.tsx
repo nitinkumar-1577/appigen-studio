@@ -52,6 +52,8 @@ import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAtte
 import { hasGeneratedAppSource, hasMeaningfulStudioWork, initialMobileTabForSavedProject, resolveWorkspacePreviewState } from "@/lib/projects/workspaceState";
 import { DEFAULT_SPLIT_RATIO, getWorkspaceCreateId, resolveStoredSplitRatio, shouldMountMyAppsPage, shouldRestoreActiveBuild } from "@/lib/projects/workspaceNavigation";
 import { mergeProjectMessages } from "@/lib/projects/projectWriteCoordinator";
+import { APPIGEN_PRODUCT_CAPABILITIES, APPIGEN_PRODUCT_IDENTITY, classifyAssistantIntent, formatRecallContext, rankMemoryMessages, resolveProjectReference } from "@/lib/projects/assistantAwareness";
+import { formatProjectKnowledgeContext, formatUserMemoryContext, loadOwnedProjectCandidates, loadProductKnowledge, loadProjectKnowledge, loadSafeAccountSettings, loadUserMemories, searchHistoricalMessages, selectRelevantUserMemories } from "@/lib/projects/memoryRepository";
 
 const SPLIT_STORAGE_KEY = "appigen.studio.split.v1";
 const appigenSupabase = asAppigenRuntimeClient(supabase);
@@ -1985,8 +1987,103 @@ const understandingStartedAt = Date.now();
 const recallPrompt = normalizeHinglishRecallPrompt(trimmed, conversationContext);
 let archiveRecallStatus = "";
 const shouldLoadArchivedConversation = asksAboutArchivedConversation(trimmed);
+const assistantCategory = classifyAssistantIntent(trimmed);
+let assistantAwarenessContext = "";
+let assistantContextCode = lastCode ?? "";
+let indexedRecallFound = false;
+let projectReferenceNeedsClarification = false;
+const memoryContextParts: string[] = [];
 
-if (session?.user?.id && shouldLoadArchivedConversation) {
+if (session?.user?.id) {
+  const userId = session.user.id;
+  try {
+    const userMemories = selectRelevantUserMemories(trimmed, await loadUserMemories(userId, 100), 12);
+    if (userMemories.length) memoryContextParts.push(formatUserMemoryContext(userMemories));
+  } catch (error) {
+    console.warn("Long-term user memory retrieval failed; continuing with current chat:", error);
+    memoryContextParts.push("Long-term memory retrieval was unavailable for this message. Do not claim that a memory was retrieved.");
+  }
+
+  if (shouldLoadArchivedConversation || assistantCategory === "conversation_recall") {
+    try {
+      const historical = rankMemoryMessages(
+        recallPrompt,
+        await searchHistoricalMessages(userId, recallPrompt, null, 12),
+        8,
+      );
+      indexedRecallFound = historical.length > 0;
+      memoryContextParts.push(formatRecallContext(historical));
+    } catch (error) {
+      console.warn("Indexed conversation recall failed; using the legacy archive fallback:", error);
+    }
+  }
+
+  if (assistantCategory === "settings_question") {
+    try {
+      const safeSettings = await loadSafeAccountSettings(userId);
+      memoryContextParts.push(safeSettings
+        ? `Authenticated account settings (credential fields removed):\n${JSON.stringify(safeSettings).slice(0, 3000)}`
+        : "No synchronized account settings record was found. Do not infer which provider is configured.");
+    } catch (error) {
+      console.warn("Account settings retrieval failed:", error);
+      memoryContextParts.push("Account settings could not be retrieved. Do not guess configured providers or settings.");
+    }
+  }
+
+  const needsProjectInventory = ["project_question", "project_modification", "troubleshooting"].includes(assistantCategory);
+  if (needsProjectInventory) {
+    try {
+      const candidates = await loadOwnedProjectCandidates(userId);
+      const currentProjectId = selectedProjectAtSubmit?.project.id ?? projectId ?? null;
+      const resolution = resolveProjectReference(trimmed, candidates.map((candidate) => ({
+        ...candidate,
+        current: candidate.id === currentProjectId,
+      })), currentProjectId);
+      const askingCount = /\b(how many|kitne|number of)\b/i.test(trimmed);
+      if (askingCount) {
+        memoryContextParts.push(`Authenticated My Apps inventory: ${candidates.length} active saved projects.\n${candidates.map((candidate) => `- ${candidate.title}; id ${candidate.id}; created ${candidate.createdAt}; updated ${candidate.updatedAt}`).join("\n")}`);
+      } else if (resolution.status === "clarify") {
+        projectReferenceNeedsClarification = assistantCategory === "project_modification" || assistantCategory === "troubleshooting";
+        memoryContextParts.push(`PROJECT IDENTIFICATION REQUIRED: Multiple owned projects match this request. Ask the user which project they mean before describing project-specific facts or starting/modifying a build.\n${resolution.matches.map((candidate) => `- ${candidate.title}; id ${candidate.id}; created ${candidate.createdAt}; updated ${candidate.updatedAt}; original request: ${candidate.prompt.slice(0, 300)}`).join("\n")}`);
+      } else if (resolution.status === "resolved" && resolution.project) {
+        const project = resolution.project;
+        const knowledge = await loadProjectKnowledge(userId, project.id).catch((error) => {
+          console.warn("Project knowledge index retrieval failed; source files remain authoritative:", error);
+          return null;
+        });
+        memoryContextParts.push(`Selected owned project: ${project.title}; id ${project.id}; created ${project.createdAt}; updated ${project.updatedAt}. Original prompt: ${project.prompt.slice(0, 600)}\n${formatProjectKnowledgeContext(knowledge)}`);
+        if (project.id !== currentProjectId) {
+          const stored = await loadProject(project.id, userId);
+          assistantContextCode = stored.code;
+          memoryContextParts.push(`Project files were loaded from the selected saved project ${project.id}. Treat these current saved files as authoritative.`);
+        }
+      } else if (candidates.length) {
+        memoryContextParts.push(`The user has ${candidates.length} saved projects. No specific project was confidently identified. Ask which project they mean before making a project-specific claim.`);
+      } else {
+        memoryContextParts.push("The authenticated account has no active saved projects.");
+      }
+    } catch (error) {
+      console.warn("Project inventory retrieval failed:", error);
+      memoryContextParts.push("Project inventory could not be retrieved. Do not guess project counts or features.");
+    }
+  }
+}
+if (assistantCategory === "appigen_product_question") {
+  memoryContextParts.push(`Verified AppiGen identity:\n${APPIGEN_PRODUCT_IDENTITY}`);
+  memoryContextParts.push(`Implemented product capabilities:\n${APPIGEN_PRODUCT_CAPABILITIES}`);
+  if (session?.user?.id) {
+    try {
+      const productDocs = await loadProductKnowledge(trimmed, 4);
+      if (productDocs.length) memoryContextParts.push(`Versioned product knowledge:\n${productDocs.map((doc) => `${doc.product_key} (${doc.version}, verified ${doc.verified_at}): ${doc.content}`).join("\n")}`);
+    } catch (error) {
+      console.warn("Versioned product knowledge is unavailable; using source-derived capability notes:", error);
+    }
+  }
+}
+assistantAwarenessContext = memoryContextParts.join("\n\n").slice(0, 12000);
+if (indexedRecallFound) archiveRecallStatus = "ARCHIVE_RECALL: Matching original messages were retrieved from the authenticated account memory index. Their source conversation and message references are included; answer only from retrieved evidence.";
+
+if (session?.user?.id && shouldLoadArchivedConversation && !indexedRecallFound) {
   try {
     const archivedChats = await loadAccountConversationArchive(
       session.user.id,
@@ -2251,6 +2348,17 @@ if (
         "AI conversation understanding unavailable; using local fallback:",
         error,
       );
+    }
+    if (projectReferenceNeedsClarification) {
+      intent = {
+        ...intent,
+        shouldBuild: false,
+        isQuestion: true,
+        needsClarification: true,
+        confidence: 1,
+        reasons: [...intent.reasons, "multiple-saved-projects-match; require-project-selection"],
+      };
+      conversationUnderstandingText = [conversationUnderstandingText, "The account contains multiple plausible target projects. Ask which project before changing files or enqueuing a build."].filter(Boolean).join("\n");
     }
     if (archiveRecallStatus) {
   conversationUnderstandingText = [
@@ -2909,7 +3017,7 @@ setPrompt("");
             mode: "chat",
             provider: generationSettings.provider,
           prompt: effectivePrompt,
-            code: lastCode ?? "",
+            code: assistantContextCode,
             conversation: conversationContext,
             model: generationSettings.model,
             system: [
@@ -2922,6 +3030,7 @@ setPrompt("");
             responseLanguage: intent.responseLanguage,
             intent: intent.intent,
             conversationUnderstanding: conversationUnderstandingText,
+            assistantAwarenessContext,
             responseRegeneration: pendingPromptAction?.type === "regenerate",
           }),
           signal: controller.signal,

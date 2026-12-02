@@ -1,6 +1,6 @@
-import type { ChatMessage } from "./projectStorage";
-import type { ProjectUnderstanding } from "./projectUnderstanding";
-import { formatUnderstandingForPrompt, tokenizeIntent } from "./projectUnderstanding";
+import type { ChatMessage } from "./projectStorage.ts";
+import type { ProjectUnderstanding } from "./projectUnderstanding.ts";
+import { formatUnderstandingForPrompt, tokenizeIntent } from "./projectUnderstanding.ts";
 
 export interface ArchitecturalDecision {
   id: string;

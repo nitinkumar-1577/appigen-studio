@@ -1,5 +1,5 @@
-import { formatFileMarkers, parseFileMarkers } from "@/lib/preview/parseFileMarkers";
-import { impactedFiles, rankFilesForIntent, understandProject, type ProjectUnderstanding } from "./projectUnderstanding";
+import { formatFileMarkers, parseFileMarkers } from "../preview/parseFileMarkers.ts";
+import { impactedFiles, rankFilesForIntent, understandProject, type ProjectUnderstanding } from "./projectUnderstanding.ts";
 
 export type BuildFileStatus = "queued" | "generating" | "completed" | "validating" | "failed" | "retrying";
 export interface BuildFileProgress { path: string; purpose: string; status: BuildFileStatus; error?: string }

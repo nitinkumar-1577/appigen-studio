@@ -151,6 +151,16 @@ export default function App() { return <main />; }`))
 ReactDOM.createRoot(document.getElementById("root")).render(<App />);`))
       .toBeNull();
   });
+
+  it("accepts apostrophes in JSX text without mistaking them for an open string", () => {
+    const source = `// FILE: src/App.tsx
+import "./styles.css";
+export default function App() { return <main><h1>Reader's guide</h1><p>Show selected product details and a relevant purchase action.</p></main>; }
+
+// FILE: src/styles.css
+body { margin: 0; }`;
+    expect(validateGeneratedCode(source, true)).toBeNull();
+  });
 });
 
 describe("placeholder detection", () => {

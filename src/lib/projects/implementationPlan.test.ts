@@ -205,4 +205,107 @@ describe("universal implementation planning", () => {
     expect(formatted).toContain("Planned files:");
     expect(formatted).toContain("Review and validation checklist:");
   });
+
+  describe("website follow-up planning", () => {
+    const existingWebsite = [
+      "// FILE: src/App.tsx",
+      'import { BrowserRouter, Routes, Route } from "react-router-dom";',
+      'import HomePage from "./pages/HomePage";',
+      'import ProductsPage from "./pages/ProductsPage";',
+      'import NotFoundPage from "./pages/NotFoundPage";',
+      'import SiteHeader from "./components/SiteHeader";',
+      'import AccountPanel from "./components/AccountPanel";',
+      "export default function App() { return <BrowserRouter><SiteHeader /><Routes><Route path=\"/\" element={<HomePage />} /><Route path=\"/products\" element={<ProductsPage />} /><Route path=\"*\" element={<NotFoundPage />} /></Routes></BrowserRouter>; }",
+      "// FILE: src/pages/HomePage.tsx",
+      "export default function HomePage() { return <main><h1>Books for curious readers</h1></main>; }",
+      "// FILE: src/pages/ProductsPage.tsx",
+      "export default function ProductsPage() { return <main><h1>Book catalog</h1></main>; }",
+      "// FILE: src/pages/NotFoundPage.tsx",
+      "export default function NotFoundPage() { return <main><h1>Page not found</h1></main>; }",
+      "// FILE: src/components/SiteHeader.tsx",
+      'export default function SiteHeader() { return <nav><a href="/">Home</a><a href="/products">Books</a></nav>; }',
+      "// FILE: src/components/AccountPanel.tsx",
+      "export default function AccountPanel() { return <aside>Account</aside>; }",
+      "// FILE: src/styles.css",
+      "body { margin: 0; }",
+    ].join("\n");
+    const existingFiles = [
+      "src/App.tsx", "src/pages/HomePage.tsx", "src/pages/ProductsPage.tsx", "src/pages/NotFoundPage.tsx",
+      "src/components/SiteHeader.tsx", "src/components/AccountPanel.tsx", "src/styles.css",
+    ];
+
+    it("adds explicit About and Contact routes to an existing business website", () => {
+      const { implementationPlan } = createImplementationPlan({
+        prompt: "isme about aur contact page bhi add kro",
+        existingCode: existingWebsite,
+        existingFiles,
+        hasExistingProject: true,
+      });
+      const routes = implementationPlan.specification.pages.map((page) => page.path);
+      expect(routes).toEqual(expect.arrayContaining(["/", "/products", "/about", "/contact", "*"]));
+      expect(new Set(routes).size).toBe(routes.length);
+      expect(implementationPlan.fileBlueprint.map((file) => file.path)).toContain("src/pages/ContactPage.tsx");
+      expect(implementationPlan.fileBlueprint.map((file) => file.path)).toContain("src/pages/AboutPage.tsx");
+      expect(implementationPlan.fileBlueprint.map((file) => file.path)).toContain("src/App.tsx");
+      expect(implementationPlan.fileBlueprint.map((file) => file.path)).not.toContain("src/components/AccountPanel.tsx");
+      expect(implementationPlan.architecture.routes.map((route) => route.path)).toEqual(routes);
+    });
+
+    it("adds only the requested Product Detail route to an existing bookstore", () => {
+      const bookstore = existingWebsite.replace("/products\" element", "/products\" element");
+      const { implementationPlan } = createImplementationPlan({
+        prompt: "Add a Product Detail page to the existing bookstore.",
+        existingCode: bookstore,
+        existingFiles,
+        hasExistingProject: true,
+      });
+      expect(implementationPlan.specification.pages.map((page) => page.path)).toContain("/products/:slug");
+      expect(implementationPlan.specification.pages.filter((page) => page.path === "/products/:slug")).toHaveLength(1);
+      expect(implementationPlan.fileBlueprint.map((file) => file.path)).toContain("src/pages/ProductDetailPage.tsx");
+      expect(implementationPlan.specification.pages.some((page) => page.path === "/checkout")).toBe(false);
+    });
+
+    it("updates an existing page without adding or removing routes", () => {
+      const { implementationPlan } = createImplementationPlan({
+        prompt: "Update the existing home page heading and keep every link as-is.",
+        existingCode: existingWebsite,
+        existingFiles,
+        hasExistingProject: true,
+      });
+      expect(implementationPlan.specification.pages.map((page) => page.path).sort()).toEqual(["/", "/products", "*"].sort());
+      expect(implementationPlan.fileBlueprint.map((file) => file.path)).not.toContain("src/pages/ContactPage.tsx");
+    });
+
+    it("uses the latest correction and does not resurrect an earlier requested page", () => {
+      const bookstoreWithDetails = existingWebsite
+        .replace('import ProductsPage from "./pages/ProductsPage";', 'import ProductsPage from "./pages/ProductsPage";\nimport ProductDetailPage from "./pages/ProductDetailPage";')
+        .replace('<Route path="/products" element={<ProductsPage />} />', '<Route path="/products" element={<ProductsPage />} /><Route path="/products/:slug" element={<ProductDetailPage />} />')
+        .replace("// FILE: src/pages/NotFoundPage.tsx", "// FILE: src/pages/ProductDetailPage.tsx\nimport { useParams } from \"react-router-dom\";\nexport default function ProductDetailPage() { const { slug } = useParams(); return <main><h1>{slug}</h1></main>; }\n// FILE: src/pages/NotFoundPage.tsx");
+      const { implementationPlan } = createImplementationPlan({
+        prompt: "Actually, update the Product Details page only; do not add Checkout.",
+        existingCode: bookstoreWithDetails,
+        existingFiles: [...existingFiles, "src/pages/ProductDetailPage.tsx"],
+        hasExistingProject: true,
+        conversation: [{ role: "user", content: "Add a Checkout page to the bookstore." }],
+      });
+      expect(implementationPlan.specification.pages.map((page) => page.path)).not.toContain("/checkout");
+      expect(implementationPlan.specification.pages.map((page) => page.path)).toContain("/products/:slug");
+      expect(implementationPlan.followUpContext.preservedRequirements.join(" ")).toMatch(/Checkout page/i);
+    });
+
+    it("keeps unrelated existing routes and components out of the targeted change set", () => {
+      const withAccountRoute = existingWebsite
+        .replace('import AccountPanel from "./components/AccountPanel";', 'import AccountPanel from "./components/AccountPanel";')
+        .replace('<Route path="/products"', '<Route path="/account" element={<AccountPanel />} /><Route path="/products"');
+      const { implementationPlan } = createImplementationPlan({
+        prompt: "Add a Contact page.",
+        existingCode: withAccountRoute,
+        existingFiles: [...existingFiles, "src/pages/AccountPage.tsx"],
+        hasExistingProject: true,
+      });
+      expect(implementationPlan.specification.pages.map((page) => page.path)).toContain("/account");
+      expect(implementationPlan.fileBlueprint.map((file) => file.path)).not.toContain("src/components/AccountPanel.tsx");
+      expect(implementationPlan.fileBlueprint.map((file) => file.path)).not.toContain("src/pages/AccountPage.tsx");
+    });
+  });
 });
