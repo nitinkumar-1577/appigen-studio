@@ -29,15 +29,27 @@ async function hashText(value: string) {
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function indexConversation(job: Json, userId: string, projectId: string | null, payload: Json) {
+async function loadConversation(job: Json, userId: string, projectId: string | null, payload: Json) {
   const sourceTable = string(payload.source_table, "projects");
   const sourceRecordId = string(payload.source_record_id, projectId ?? "");
   if (!sourceRecordId) throw new Error("Conversation memory job is missing its source record id.");
+
   const source = await sourceRecord(sourceTable, sourceRecordId, userId);
-  if (!source) return;
+  if (!source) return null;
+
   const messages = normalizeIndexedMessages(source.messages);
   const conversationKey = string(job.conversation_key, projectId ? `project:${projectId}` : `studio:${sourceRecordId}`);
+
+  return { sourceTable, sourceRecordId, source, messages, conversationKey };
+}
+
+async function indexConversation(job: Json, userId: string, projectId: string | null, payload: Json) {
+  const context = await loadConversation(job, userId, projectId, payload);
+  if (!context) return;
+
+  const { sourceTable, sourceRecordId, source, messages, conversationKey } = context;
   const batchSize = 250;
+
   for (let offset = 0; offset < messages.length; offset += batchSize) {
     const rows = messages.slice(offset, offset + batchSize).map((message) => ({
       user_id: userId,
@@ -51,15 +63,56 @@ async function indexConversation(job: Json, userId: string, projectId: string | 
       content: message.content,
       message_timestamp: message.timestamp,
       source_hash: string(payload.source_hash),
-source_metadata: { title: string(source.title), message_id_is_synthetic: message.syntheticId },  
+      source_metadata: { title: string(source.title), message_id_is_synthetic: message.syntheticId },
     }));
+
     const { error } = await supabase.from("appigen_memory_messages").upsert(rows, {
       onConflict: "user_id,source_table,source_record_id,message_ordinal",
     });
     if (error) throw error;
   }
+}
+
+async function saveUserMemories(
+  messages: ReturnType<typeof normalizeIndexedMessages>,
+  userId: string,
+  projectId: string | null,
+  conversationKey: string,
+  sourceTable: string,
+  sourceRecordId: string,
+) {
+  const preferences = extractExplicitPreferences(messages);
+
+  for (const preference of preferences) {
+    const { error } = await supabase.from("appigen_user_memories").upsert({
+      user_id: userId,
+      category: preference.category,
+      memory_key: preference.key,
+      memory_value: preference.value,
+      confidence: preference.confidence,
+      status: "active",
+      source_refs: [{
+        project_id: projectId,
+        conversation_key: conversationKey,
+        source_table: sourceTable,
+        source_record_id: sourceRecordId,
+        source_message_id: preference.sourceMessageId,
+      }],
+      last_confirmed_at: new Date().toISOString(),
+    }, { onConflict: "user_id,category,memory_key" });
+
+    if (error) throw error;
+  }
+}
+
+async function summarizeConversationJob(job: Json, userId: string, projectId: string | null, payload: Json) {
+  const context = await loadConversation(job, userId, projectId, payload);
+  if (!context) return;
+
+  const { sourceTable, sourceRecordId, source, messages, conversationKey } = context;
   const summary = summarizeConversation(messages);
-  const { error: summaryError } = await supabase.from("appigen_conversation_summaries").upsert({
+
+  const { error } = await supabase.from("appigen_conversation_summaries").upsert({
     user_id: userId,
     conversation_key: conversationKey,
     project_id: projectId,
@@ -71,24 +124,25 @@ source_metadata: { title: string(source.title), message_id_is_synthetic: message
     source_watermark: summary.sourceWatermark,
     summary_version: 1,
   }, { onConflict: "user_id,conversation_key" });
-  if (summaryError) throw summaryError;
 
-  const preferences = extractExplicitPreferences(messages);
-  for (const preference of preferences) {
-    const { error } = await supabase.from("appigen_user_memories").upsert({
-      user_id: userId,
-      category: preference.category,
-      memory_key: preference.key,
-      memory_value: preference.value,
-      confidence: preference.confidence,
-      status: "active",
-      source_refs: [{ project_id: projectId, conversation_key: conversationKey, source_table: sourceTable, source_record_id: sourceRecordId, source_message_id: preference.sourceMessageId }],
-      last_confirmed_at: new Date().toISOString(),
-    }, { onConflict: "user_id,category,memory_key" });
-    if (error) throw error;
-  }
+  if (error) throw error;
+
+  await saveUserMemories(messages, userId, projectId, conversationKey, sourceTable, sourceRecordId);
 }
 
+async function extractUserMemoriesJob(job: Json, userId: string, projectId: string | null, payload: Json) {
+  const context = await loadConversation(job, userId, projectId, payload);
+  if (!context) return;
+
+  await saveUserMemories(
+    context.messages,
+    userId,
+    projectId,
+    context.conversationKey,
+    context.sourceTable,
+    context.sourceRecordId,
+  );
+}
 async function indexProject(job: Json, userId: string, projectId: string | null) {
   if (!projectId) throw new Error("Project knowledge job is missing project id.");
   const { data: project, error } = await supabase.from("projects")
