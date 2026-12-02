@@ -32,7 +32,7 @@ describe("AppiGen memory indexing", () => {
     const summary = summarizeConversation(messages);
     expect(summary.decisions[0].sourceMessageId).toBe("user-msg-1");
     expect(summary.unresolved[0].sourceMessageId).toBe("user-msg-2");
-    expect(normalized[0].syntheticId).toBe(false);
+  expect(messages[0].syntheticId).toBe(false);
     expect(summary.sourceMessageCount).toBe(3);
   });
 
