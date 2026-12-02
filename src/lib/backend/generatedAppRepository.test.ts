@@ -21,7 +21,7 @@ const from = vi.hoisted(() => vi.fn(() => ({ select, insert, upsert, update, del
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from } }));
 
-import { sharedCreateRecord, sharedDeleteRecord, sharedListRecords, sharedUpdateRecord, upsertBackendConfig } from "./generatedAppRepository";
+import { createDeploymentRecord, sharedCreateRecord, sharedDeleteRecord, sharedListRecords, sharedUpdateRecord, upsertBackendConfig } from "./generatedAppRepository";
 
 describe("generatedAppRepository shared-backend tenant-isolated CRUD helpers", () => {
   it("calls generated_app_data with app+owner scoped payloads (RLS-enforced at DB)", async () => {
@@ -39,5 +39,38 @@ describe("generatedAppRepository shared-backend tenant-isolated CRUD helpers", (
   it("upserts backend config metadata (no secrets)", async () => {
     await upsertBackendConfig({ generatedAppId: "appA", ownerId: "user1", mode: "shared", provisioningStatus: "ready", config: { note: "ok" } });
     expect(from).toHaveBeenCalledWith("generated_app_backend_configs");
+  });
+
+  it("records deployment ownership in the generated app deployment row", async () => {
+    single.mockResolvedValueOnce({
+      data: {
+        id: "deployment-1",
+        generated_app_id: "appA",
+        provider: "vercel",
+        status: "pending",
+        repo_full_name: null,
+        deployment_url: null,
+        provider_deployment_id: null,
+        logs: null,
+        error: null,
+        created_at: "2026-12-01T00:00:00.000Z",
+      },
+      error: null,
+    });
+
+    await createDeploymentRecord({
+      generatedAppId: "appA",
+      ownerId: "user1",
+      provider: "vercel",
+      status: "pending",
+    });
+
+    expect(from).toHaveBeenCalledWith("generated_app_deployments");
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        generated_app_id: "appA",
+        owner_id: "user1",
+      }),
+    );
   });
 });

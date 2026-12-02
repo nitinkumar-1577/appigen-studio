@@ -285,7 +285,7 @@ main { color: red; }`;
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading preview");
 
-    const frame = screen.getByTitle("AppiGen Sandbox Preview");
+    const frame = screen.getByTitle<HTMLIFrameElement>("AppiGen Sandbox Preview");
 
     act(() => {
       window.dispatchEvent(
@@ -314,7 +314,7 @@ main { color: red; }`;
       />,
     );
 
-    const frame = screen.getByTitle("AppiGen Sandbox Preview");
+    const frame = screen.getByTitle<HTMLIFrameElement>("AppiGen Sandbox Preview");
 
     act(() => {
       window.dispatchEvent(

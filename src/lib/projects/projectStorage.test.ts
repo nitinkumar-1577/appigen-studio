@@ -9,10 +9,12 @@ import {
   readProjectChangeRecords,
   readProjectDraft,
   readProjectMemory,
+  readWorkspaceNavigation,
   writeLocalVersion,
   writeProjectChangeRecord,
   writeProjectDraft,
   writeProjectMemory,
+  writeWorkspaceNavigation,
 } from "./projectStorage";
 
 describe("project draft persistence", () => {
@@ -157,5 +159,40 @@ describe("legacy project memory persistence", () => {
     });
     expect(memory?.decisions[0]?.summary).toBe("Use tabs");
     expect(memory?.changeHistory[0]?.summary).toBe("Created dashboard");
+  });
+});
+
+describe("workspace navigation persistence", () => {
+  afterEach(() => localStorage.clear());
+
+  it("restores the selected saved project and prior Studio project for its owner", () => {
+    writeWorkspaceNavigation({
+      userId: "user-a",
+      page: "apps",
+      selectedProjectId: "saved-project",
+      studioProjectId: "studio-project",
+    });
+
+    expect(readWorkspaceNavigation("user-a")).toEqual({
+      userId: "user-a",
+      page: "apps",
+      selectedProjectId: "saved-project",
+      studioProjectId: "studio-project",
+    });
+    expect(readWorkspaceNavigation("user-b")).toBeNull();
+  });
+
+  it("ignores malformed navigation instead of restoring an invalid project id", () => {
+    localStorage.setItem(
+      "appigen.workspace-navigation.v1",
+      JSON.stringify({
+        userId: "user-a",
+        page: "apps",
+        selectedProjectId: { id: "unexpected" },
+        studioProjectId: null,
+      }),
+    );
+
+    expect(readWorkspaceNavigation("user-a")).toBeNull();
   });
 });

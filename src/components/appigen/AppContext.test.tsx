@@ -8,8 +8,19 @@ const authMocks = vi.hoisted(() => ({
   signOut: vi.fn(),
 }));
 
+const realtimeMocks = vi.hoisted(() => ({
+  from: vi.fn(),
+  channel: vi.fn(),
+  removeChannel: vi.fn(),
+}));
+
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { auth: authMocks },
+  supabase: {
+    auth: authMocks,
+    from: realtimeMocks.from,
+    channel: realtimeMocks.channel,
+    removeChannel: realtimeMocks.removeChannel,
+  },
 }));
 
 const SessionState = () => {
@@ -21,6 +32,29 @@ describe("AppContext session bootstrap", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMocks.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } });
+
+    const query = {
+      select: vi.fn(),
+      eq: vi.fn(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+      single: vi.fn(),
+      insert: vi.fn(),
+      update: vi.fn(),
+    };
+    query.select.mockReturnValue(query);
+    query.eq.mockReturnValue(query);
+    query.insert.mockImplementation((values: unknown) => {
+      query.single.mockResolvedValue({ data: values, error: null });
+      return query;
+    });
+    query.update.mockReturnValue(query);
+    realtimeMocks.from.mockReturnValue(query);
+
+    const channel = {
+      on: vi.fn().mockReturnThis(),
+      subscribe: vi.fn().mockReturnThis(),
+    };
+    realtimeMocks.channel.mockReturnValue(channel);
   });
 
   it("restores the existing Supabase session", async () => {

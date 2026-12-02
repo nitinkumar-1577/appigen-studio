@@ -1,7 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import { mergeGeneratedFile, runSequentialFileBuild, selectFilesForEdit, validateBuildFileResponse, validateFileTree } from "./buildWorkflow";
+import { mergeGeneratedFile, normalizeBuildFileProgress, runSequentialFileBuild, selectFilesForEdit, validateBuildFileResponse, validateFileTree } from "./buildWorkflow";
 
 describe("sequential build file contracts", () => {
+  it("normalizes persisted file progress and drops malformed entries", () => {
+    expect(normalizeBuildFileProgress([
+      { path: "src/App.tsx", purpose: "App", status: "completed" },
+      { path: "src/Bad.tsx", purpose: "Bad", status: "unknown" },
+      null,
+      "not a file",
+    ])).toEqual([
+      { path: "src/App.tsx", purpose: "App", status: "completed" },
+    ]);
+  });
+
   it("accepts only a non-empty response for the exact planned path", () => {
     expect(validateBuildFileResponse({ path: "src/App.tsx", content: "export default function App() {}", provider: "groq:model" }, "src/App.tsx").content).toContain("function App");
     expect(() => validateBuildFileResponse({ path: "src/Other.tsx", content: "ok" }, "src/App.tsx")).toThrow("Expected src/App.tsx");

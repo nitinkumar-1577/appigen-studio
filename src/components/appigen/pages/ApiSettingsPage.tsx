@@ -1,6 +1,9 @@
 
 import { useApp } from "@/components/appigen/AppContext";
-import { saveAccountSettings } from "@/lib/accountSettingsSync";
+import {
+  getAccountSettingsRevision,
+  saveAccountSettings,
+} from "@/lib/accountSettingsSync";
 import { useEffect, useRef, useState } from "react";
 import { Save, Wand2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
@@ -62,10 +65,19 @@ export const ApiSettingsPage = () => {
   const hasUnsavedChangesRef = useRef(false);
   const editRevisionRef = useRef(0);
   const latestSettingsRef = useRef(settings);
+  const accountSettingsRevisionRef = useRef<string | null>(null);
+  const savingSettingsRef = useRef(false);
+
+  useEffect(() => {
+    accountSettingsRevisionRef.current = session?.user?.id
+      ? getAccountSettingsRevision(session.user.id)
+      : null;
+  }, [session?.user?.id]);
 
   // Receive settings changed by another device or browser.
   useEffect(() => {
     const handleRemoteSettingsUpdate = () => {
+      if (savingSettingsRef.current) return;
       const latest = readGenerationSettings();
 
       if (hasUnsavedChangesRef.current) {
@@ -80,6 +92,9 @@ export const ApiSettingsPage = () => {
         return;
       }
 
+      accountSettingsRevisionRef.current = session?.user?.id
+        ? getAccountSettingsRevision(session.user.id)
+        : null;
       latestSettingsRef.current = latest;
       setSettings(latest);
       setRemoteUpdateAvailable(false);
@@ -96,7 +111,7 @@ export const ApiSettingsPage = () => {
         handleRemoteSettingsUpdate
       );
     };
-  }, []);
+  }, [session?.user?.id]);
 
   // Keep the current local draft without overwriting it with remote changes.
   const update = (values: Partial<GenerationSettings>) => {
@@ -120,6 +135,9 @@ export const ApiSettingsPage = () => {
 
     editRevisionRef.current += 1;
     latestSettingsRef.current = latest;
+    accountSettingsRevisionRef.current = session?.user?.id
+      ? getAccountSettingsRevision(session.user.id)
+      : null;
     hasUnsavedChangesRef.current = false;
 
     setSettings(latest);
@@ -132,7 +150,8 @@ export const ApiSettingsPage = () => {
   };
 
   const save = async () => {
-    if (saving) return;
+    if (saving || savingSettingsRef.current) return;
+    savingSettingsRef.current = true;
 
     const settingsToSave = latestSettingsRef.current;
     const savingRevision = editRevisionRef.current;
@@ -151,17 +170,13 @@ export const ApiSettingsPage = () => {
 
       saveAppPreferences(preferences);
 
-      // Prevent this device's own Realtime echo from being treated
-      // as an incoming unsaved conflict.
-      hasUnsavedChangesRef.current = false;
-      setRemoteUpdateAvailable(false);
-
       if (session?.user?.id) {
-        await saveAccountSettings(session.user.id, {
+        const saved = await saveAccountSettings(session.user.id, {
           app_preferences: preferences,
           generation_settings: settingsToSave,
           accent_color: accent,
-        });
+        }, accountSettingsRevisionRef.current);
+        accountSettingsRevisionRef.current = saved.updated_at;
       }
 
       if (editRevisionRef.current !== savingRevision) {
@@ -177,6 +192,7 @@ export const ApiSettingsPage = () => {
       }
 
       hasUnsavedChangesRef.current = false;
+      setRemoteUpdateAvailable(false);
 
       toast({
         title: "API settings saved",
@@ -194,6 +210,7 @@ export const ApiSettingsPage = () => {
         variant: "destructive",
       });
     } finally {
+      savingSettingsRef.current = false;
       setSaving(false);
     }
   };

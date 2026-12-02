@@ -2,19 +2,33 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearProjectVersions,
   deleteProject,
+  enqueueBuildJob,
+  ActiveBuildConflictError,
   loadMostRecentProject,
   loadProjects,
   loadProject,
   loadProjectMemory,
+  loadStudioSession,
+  acceptRemoteStudioSession,
+  isNewerStudioSession,
   persistProject,
+  saveStudioSession,
   saveProjectMemory,
+  subscribeToStudioSession,
+  StudioSessionConflictError,
 } from "./projectRepository";
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
+  channel: vi.fn(),
+  removeChannel: vi.fn(),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { from: mocks.from },
+  supabase: {
+    from: mocks.from,
+    channel: mocks.channel,
+    removeChannel: mocks.removeChannel,
+  },
 }));
 
 const project = {
@@ -31,6 +45,16 @@ const project = {
   deleted_at: null,
 };
 
+const studioSession = {
+  user_id: "studio-session-test-user",
+  project_id: null,
+  title: "Untitled Project",
+  prompt: "",
+  messages: [],
+  active_build_job_id: null,
+  updated_at: "2026-01-02T00:00:00.000Z",
+};
+
 const createQuery = (result: { data?: unknown; error: unknown }) => {
   const query = {
     select: vi.fn(),
@@ -39,6 +63,7 @@ const createQuery = (result: { data?: unknown; error: unknown }) => {
     limit: vi.fn(),
     single: vi.fn(),
     maybeSingle: vi.fn(),
+    in: vi.fn(),
     upsert: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
@@ -50,6 +75,7 @@ const createQuery = (result: { data?: unknown; error: unknown }) => {
   query.eq.mockReturnValue(query);
   query.order.mockReturnValue(query);
   query.limit.mockReturnValue(query);
+  query.in.mockReturnValue(query);
   query.upsert.mockReturnValue(query);
   query.insert.mockReturnValue(query);
   query.update.mockReturnValue(query);
@@ -74,6 +100,215 @@ describe("project repository account ownership", () => {
     expect(projects).toEqual([project]);
     expect(query.eq).toHaveBeenCalledWith("user_id", "user-a");
     expect(projects.some((entry) => entry.user_id !== "user-a")).toBe(false);
+  });
+
+  it("reuses a matching active build after a cross-tab uniqueness conflict", async () => {
+    const requestPayload = {
+      prompt: "Add a chart",
+      code: "export default function App() { return null; }",
+      existingProject: true,
+      provider: "groq",
+      model: "model-a",
+      intent: "edit",
+      system: "Keep the existing app",
+      temperature: 0.2,
+      topP: 0.9,
+    };
+    const activeJob = {
+      id: "job-active",
+      user_id: "user-a",
+      project_id: "project-a",
+      status: "queued",
+      request_payload: requestPayload,
+      created_at: "2026-01-02T00:00:00.000Z",
+    };
+    const insertConflict = createQuery({
+      data: null,
+      error: { code: "23505", message: "active job already exists" },
+    });
+    const activeQuery = createQuery({ data: activeJob, error: null });
+    mocks.from.mockReturnValueOnce(insertConflict).mockReturnValueOnce(activeQuery);
+
+    await expect(
+      enqueueBuildJob({
+        userId: "user-a",
+        projectId: "project-a",
+        requestPayload,
+      }),
+    ).resolves.toEqual(activeJob);
+
+    const mismatchedInsert = createQuery({
+      data: null,
+      error: { code: "23505", message: "active job already exists" },
+    });
+    const mismatchedActiveQuery = createQuery({ data: activeJob, error: null });
+    mocks.from
+      .mockReturnValueOnce(mismatchedInsert)
+      .mockReturnValueOnce(mismatchedActiveQuery);
+    await expect(
+      enqueueBuildJob({
+        userId: "user-a",
+        projectId: "project-a",
+        requestPayload: { ...requestPayload, prompt: "Change the footer" },
+      }),
+    ).rejects.toBeInstanceOf(ActiveBuildConflictError);
+  });
+
+  it("uses an atomic updated_at compare-and-swap for Studio session writes", async () => {
+    const userId = "studio-session-insert-update-user";
+    const inserted = { ...studioSession, user_id: userId };
+    const insertQuery = createQuery({ data: inserted, error: null });
+    const updated = {
+      ...inserted,
+      prompt: "Build a dashboard",
+      updated_at: "2026-01-03T00:00:00.000Z",
+    };
+    const updateQuery = createQuery({ data: updated, error: null });
+    mocks.from.mockReturnValueOnce(insertQuery).mockReturnValueOnce(updateQuery);
+
+    await saveStudioSession({
+      userId,
+      projectId: null,
+      title: "Untitled Project",
+      prompt: "",
+      messages: [],
+      activeBuildJobId: null,
+    });
+    await saveStudioSession({
+      userId,
+      projectId: null,
+      title: "Untitled Project",
+      prompt: "Build a dashboard",
+      messages: [],
+      activeBuildJobId: null,
+    });
+
+    expect(insertQuery.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ user_id: userId }),
+    );
+    expect(insertQuery.upsert).not.toHaveBeenCalled();
+    expect(updateQuery.update).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: "Build a dashboard" }),
+    );
+    expect(updateQuery.eq).toHaveBeenCalledWith(
+      "updated_at",
+      inserted.updated_at,
+    );
+  });
+
+  it("merges concurrent Studio messages and rejects conflicting workspace edits", async () => {
+    const userId = "studio-session-concurrent-user";
+    const base = { ...studioSession, user_id: userId };
+    const loadQuery = createQuery({ data: base, error: null });
+    const staleWriteQuery = createQuery({ data: null, error: null });
+    const remoteMessage = {
+      role: "user" as const,
+      content: "Remote request",
+      timestamp: 200,
+    };
+    const remote = {
+      ...base,
+      messages: [remoteMessage],
+      updated_at: "2026-01-03T00:00:00.000Z",
+    };
+    const latestQuery = createQuery({ data: remote, error: null });
+    const merged = {
+      ...remote,
+      messages: [
+        remoteMessage,
+        { role: "user" as const, content: "Local request", timestamp: 300 },
+      ],
+      updated_at: "2026-01-04T00:00:00.000Z",
+    };
+    const retryQuery = createQuery({ data: merged, error: null });
+    mocks.from
+      .mockReturnValueOnce(loadQuery)
+      .mockReturnValueOnce(staleWriteQuery)
+      .mockReturnValueOnce(latestQuery)
+      .mockReturnValueOnce(retryQuery);
+
+    await loadStudioSession(userId);
+    await saveStudioSession({
+      userId,
+      projectId: null,
+      title: base.title,
+      prompt: base.prompt,
+      messages: [
+        { role: "user", content: "Local request", timestamp: 300 },
+      ],
+      activeBuildJobId: null,
+    });
+
+    expect(retryQuery.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [remoteMessage, { role: "user", content: "Local request", timestamp: 300 }],
+      }),
+    );
+
+    const conflictUser = "studio-session-conflict-user";
+    const conflictBase = { ...studioSession, user_id: conflictUser };
+    const conflictLoad = createQuery({ data: conflictBase, error: null });
+    const conflictWrite = createQuery({ data: null, error: null });
+    const conflictLatest = createQuery({
+      data: {
+        ...conflictBase,
+        title: "Remote title",
+        updated_at: "2026-01-05T00:00:00.000Z",
+      },
+      error: null,
+    });
+    mocks.from
+      .mockReturnValueOnce(conflictLoad)
+      .mockReturnValueOnce(conflictWrite)
+      .mockReturnValueOnce(conflictLatest);
+
+    await loadStudioSession(conflictUser);
+    await expect(
+      saveStudioSession({
+        userId: conflictUser,
+        projectId: null,
+        title: "Local title",
+        prompt: "",
+        messages: [],
+        activeBuildJobId: null,
+      }),
+    ).rejects.toBeInstanceOf(StudioSessionConflictError);
+  });
+
+  it("ignores stale Studio revisions and refreshes the canonical row after reconnect", async () => {
+    const userId = "studio-session-reconnect-user";
+    const newer = {
+      ...studioSession,
+      user_id: userId,
+      updated_at: "2026-01-03T00:00:00.000Z",
+    };
+    const older = {
+      ...newer,
+      updated_at: "2026-01-02T00:00:00.000Z",
+    };
+    acceptRemoteStudioSession(userId, newer);
+    expect(isNewerStudioSession(userId, older)).toBe(false);
+
+    let statusListener: ((status: string) => void) | undefined;
+    const channel = {
+      on: vi.fn().mockReturnThis(),
+      subscribe: vi.fn((listener: (status: string) => void) => {
+        statusListener = listener;
+        return channel;
+      }),
+    };
+    mocks.channel.mockReturnValue(channel);
+    mocks.from.mockReturnValueOnce(
+      createQuery({ data: newer, error: null }),
+    );
+    const onChange = vi.fn();
+
+    const unsubscribe = subscribeToStudioSession(userId, onChange);
+    statusListener?.("SUBSCRIBED");
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith(newer));
+    unsubscribe();
+
+    expect(mocks.removeChannel).toHaveBeenCalledWith(channel);
   });
 
   it("loads the latest project through the active account scope", async () => {

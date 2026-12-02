@@ -1,6 +1,9 @@
 
 import { useApp } from "@/components/appigen/AppContext";
-import { saveAccountSettings } from "@/lib/accountSettingsSync";
+import {
+  getAccountSettingsRevision,
+  saveAccountSettings,
+} from "@/lib/accountSettingsSync";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X, Moon, Sun, Monitor, Sliders } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -28,13 +31,18 @@ export const SettingsPanel = ({ open, onClose }: SettingsPanelProps) => {
 
   const hasUnsavedChangesRef = useRef(false);
   const editRevisionRef = useRef(0);
+  const accountSettingsRevisionRef = useRef<string | null>(null);
+  const savingSettingsRef = useRef(false);
 
   useEffect(() => {
     if (open) {
       hasUnsavedChangesRef.current = false;
+      accountSettingsRevisionRef.current = session?.user?.id
+        ? getAccountSettingsRevision(session.user.id)
+        : null;
       setPreferences(readAppPreferences());
     }
-  }, [open]);
+  }, [open, session?.user?.id]);
 
   useEffect(() => {
     applyAppPreferences(preferences);
@@ -45,6 +53,7 @@ export const SettingsPanel = ({ open, onClose }: SettingsPanelProps) => {
     if (!open) return;
 
     const handleRemoteSettingsUpdate = () => {
+      if (savingSettingsRef.current) return;
       if (hasUnsavedChangesRef.current) {
         toast({
           title: "Settings changed on another device",
@@ -104,6 +113,8 @@ export const SettingsPanel = ({ open, onClose }: SettingsPanelProps) => {
   }, [open, cancel]);
 
   const save = async () => {
+    if (savingSettingsRef.current) return;
+    savingSettingsRef.current = true;
     const savingRevision = editRevisionRef.current;
 
     try {
@@ -129,15 +140,14 @@ export const SettingsPanel = ({ open, onClose }: SettingsPanelProps) => {
 
       saveGenerationSettings(nextGeneration);
 
-      hasUnsavedChangesRef.current = false;
-
       if (session?.user?.id) {
         try {
-          await saveAccountSettings(session.user.id, {
+          const saved = await saveAccountSettings(session.user.id, {
             app_preferences: preferences,
             generation_settings: nextGeneration,
             accent_color: accent,
-          });
+          }, accountSettingsRevisionRef.current);
+          accountSettingsRevisionRef.current = saved.updated_at;
         } catch (error) {
           hasUnsavedChangesRef.current = true;
           throw error;
@@ -178,6 +188,8 @@ export const SettingsPanel = ({ open, onClose }: SettingsPanelProps) => {
           error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      savingSettingsRef.current = false;
     }
   };
 

@@ -12,6 +12,114 @@ type RuntimeTable<
 };
 
 type AppigenRuntimeTables = {
+  build_jobs: RuntimeTable<
+    {
+      id: string;
+      user_id: string;
+      project_id: string;
+      status: string;
+      request_payload: Json | null;
+      implementation_plan: Json | null;
+      build_files: Json | null;
+      build_timeline: Json | null;
+      working_code: string | null;
+      result_code: string | null;
+      result_messages: Json | null;
+      current_stage: string | null;
+      progress: number;
+      attempt_count: number;
+      max_attempts: number;
+      lease_token: string | null;
+      lease_until: string | null;
+      heartbeat_at: string | null;
+      next_run_at: string;
+      started_at: string | null;
+      completed_at: string | null;
+      error: string | null;
+      created_at: string;
+      updated_at: string;
+    },
+    {
+      id?: string;
+      user_id: string;
+      project_id: string;
+      request_payload: Json;
+      implementation_plan?: Json | null;
+      build_files?: Json | null;
+      build_timeline?: Json | null;
+      working_code?: string | null;
+      result_code?: string | null;
+      result_messages?: Json | null;
+      status?: string;
+      current_stage?: string | null;
+      progress?: number;
+      attempt_count?: number;
+      max_attempts?: number;
+      lease_token?: string | null;
+      lease_until?: string | null;
+      heartbeat_at?: string | null;
+      next_run_at?: string;
+      started_at?: string | null;
+      completed_at?: string | null;
+      error?: string | null;
+      created_at?: string;
+      updated_at?: string;
+    }
+  >;
+  studio_sessions: RuntimeTable<
+    {
+      user_id: string;
+      project_id: string | null;
+      title: string;
+      prompt: string;
+      messages: Json;
+      active_build_job_id: string | null;
+      updated_at: string;
+    },
+    {
+      user_id: string;
+      project_id?: string | null;
+      title?: string;
+      prompt?: string;
+      messages?: Json;
+      active_build_job_id?: string | null;
+      updated_at?: string;
+    }
+  >;
+  user_activity: RuntimeTable<
+    {
+      id: string;
+      user_id: string;
+      kind: "build" | "edit" | "github" | "prompt";
+      title: string;
+      detail: string;
+      duration_ms: number | null;
+      prompt_characters: number | null;
+      created_at: string;
+    },
+    {
+      id?: string;
+      user_id: string;
+      kind: "build" | "edit" | "github" | "prompt";
+      title: string;
+      detail: string;
+      duration_ms?: number | null;
+      prompt_characters?: number | null;
+      created_at?: string;
+    }
+  >;
+  anonymous_telemetry: RuntimeTable<
+    {
+      id: string;
+      event_name: "build_completed" | "project_pushed";
+      created_at: string;
+    },
+    {
+      id?: string;
+      event_name: "build_completed" | "project_pushed";
+      created_at?: string;
+    }
+  >;
   generated_apps: RuntimeTable<
     { id: string; owner_id: string; appigen_project_id: string | null; name: string; backend_mode: string; status: string; created_at: string; updated_at: string },
     { id?: string; owner_id: string; appigen_project_id: string | null; name?: string; backend_mode: string; status?: string; created_at?: string; updated_at?: string }
@@ -42,6 +150,14 @@ type AppigenRuntimeFunctions = {
   get_appigen_usage_metrics: {
     Args: Record<PropertyKey, never>;
     Returns: { apps_created: number; prompt_characters: number; average_build_time_ms: number | null; completed_builds: number }[];
+  };
+  cancel_appigen_build_job: {
+    Args: { p_job_id: string };
+    Returns: boolean;
+  };
+  submit_appigen_build_prompt_update: {
+    Args: { p_job_id: string; p_prompt: string; p_messages: Json };
+    Returns: Json;
   };
 };
 

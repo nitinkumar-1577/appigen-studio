@@ -1,6 +1,7 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
+import { isBuildJobLeaseCurrent } from "../_shared/buildJobLease.ts";
 
 type Json = Record<string, unknown>;
 type BuildFile = { path: string; purpose: string; status: string; attempts?: number; error?: string };
@@ -83,25 +84,35 @@ class BuildJobCancelledError extends Error {
   }
 }
 
-async function assertJobActive(id: string) {
-  const { data, error } = await supabase.from("build_jobs").select("status").eq("id", id).maybeSingle();
+async function assertJobActive(id: string, leaseToken: string) {
+  const { data, error } = await supabase
+    .from("build_jobs")
+    .select("status, lease_token, lease_until")
+    .eq("id", id)
+    .maybeSingle();
   if (error) throw error;
-  if (!data || data.status !== "running") throw new BuildJobCancelledError();
+  if (!isBuildJobLeaseCurrent(data, leaseToken)) throw new BuildJobCancelledError();
 }
 
-async function saveJob(id: string, patch: Json) {
-  const { data, error } = await supabase.from("build_jobs").update(patch)
-    .eq("id", id).eq("status", "running").select("id").maybeSingle();
+async function saveJob(id: string, leaseToken: string, patch: Json) {
+  const { data, error } = await supabase.rpc(
+    "update_appigen_build_job_fenced",
+    {
+      p_job_id: id,
+      p_lease_token: leaseToken,
+      p_patch: patch,
+    },
+  );
   if (error) throw error;
-  if (!data) throw new BuildJobCancelledError();
+  if (data !== true) throw new BuildJobCancelledError();
 }
 
-async function failOrRetry(job: Json, message: string) {
+async function failOrRetry(job: Json, leaseToken: string, message: string) {
   const id = String(job.id);
   const attempts = Number(job.attempt_count ?? 0) + 1;
   const maxAttempts = Number(job.max_attempts ?? 4);
   const terminal = attempts >= maxAttempts;
-  await saveJob(id, {
+  await saveJob(id, leaseToken, {
     attempt_count: attempts,
     status: terminal ? "failed" : "retrying",
     current_stage: terminal ? "Failed" : "Retrying after temporary error",
@@ -116,6 +127,8 @@ async function failOrRetry(job: Json, message: string) {
 
 async function processJob(job: Json) {
   const id = String(job.id);
+  const leaseToken = String(job.lease_token ?? "");
+  if (!leaseToken) throw new BuildJobCancelledError();
   const userId = String(job.user_id);
   const projectId = String(job.project_id);
   const payload = (job.request_payload && typeof job.request_payload === "object" ? job.request_payload : {}) as Json;
@@ -145,7 +158,7 @@ async function processJob(job: Json) {
   let source = typeof job.working_code === "string" ? job.working_code : (editMode ? existingCode : "");
 
   if (!plan || stage === "Planning" || stage === "Queued") {
-    await assertJobActive(id);
+    await assertJobActive(id, leaseToken);
     const planData = await invokeAppigen({
       ...payload,
       mode: "plan",
@@ -156,7 +169,7 @@ async function processJob(job: Json) {
       ...(editMode ? { code: existingCode } : {}),
       conversation,
     });
-    await assertJobActive(id);
+    await assertJobActive(id, leaseToken);
     const planObject = (planData.plan as Json | undefined)?.implementationPlan as Json | undefined;
     if (!planObject || !Array.isArray(planObject.fileBlueprint) || !planObject.fileBlueprint.length) {
       throw new Error("The planning stage did not return a valid file blueprint.");
@@ -170,7 +183,7 @@ async function processJob(job: Json) {
       attempts: 0,
     }));
     const timeline = appendTimeline(job.build_timeline, "Implementation plan ready");
-    await saveJob(id, {
+    await saveJob(id, leaseToken, {
       implementation_plan: plan,
       build_files: files,
       working_code: source,
@@ -189,7 +202,7 @@ async function processJob(job: Json) {
   if (nextFileIndex >= 0) {
     const file = files[nextFileIndex];
     const nextFiles = files.map((item, index) => index === nextFileIndex ? { ...item, status: "generating" } : item);
-    await saveJob(id, {
+    await saveJob(id, leaseToken, {
       build_files: nextFiles,
       current_stage: `Generating ${file.path}`,
       heartbeat_at: new Date().toISOString(),
@@ -204,7 +217,7 @@ async function processJob(job: Json) {
         `User architecture instructions: ${typeof payload.system === "string" ? payload.system : ""}`,
         `Response language: ${typeof payload.responseLanguage === "string" ? payload.responseLanguage : "English"}`,
       ].join("\n\n");
-      await assertJobActive(id);
+      await assertJobActive(id, leaseToken);
       const fileData = await invokeAppigen({
         mode: "build_file",
         prompt,
@@ -222,7 +235,7 @@ async function processJob(job: Json) {
         temperature: payload.temperature,
         topP: payload.topP,
       });
-      await assertJobActive(id);
+      await assertJobActive(id, leaseToken);
       if (fileData.path !== file.path || typeof fileData.content !== "string" || !fileData.content.trim()) {
         throw new Error(`Invalid file response for ${file.path}`);
       }
@@ -232,7 +245,7 @@ async function processJob(job: Json) {
         : item);
       const completedCount = files.filter((item) => item.status === "completed").length;
       const progress = 10 + Math.round((completedCount / files.length) * 70);
-      await saveJob(id, {
+      await saveJob(id, leaseToken, {
         build_files: files,
         working_code: source,
         progress,
@@ -253,7 +266,7 @@ async function processJob(job: Json) {
         ? { ...item, attempts, status: attempts <= 1 ? "retrying" : "failed", error: message.slice(0, 1500) }
         : item);
       if (attempts <= 1) {
-        await saveJob(id, {
+        await saveJob(id, leaseToken, {
           build_files: files,
           status: "retrying",
           current_stage: `Retrying ${file.path}`,
@@ -264,7 +277,7 @@ async function processJob(job: Json) {
         });
         return { job_id: id, stage: "file_retry", file: file.path };
       }
-      await saveJob(id, {
+      await saveJob(id, leaseToken, {
         status: "failed",
         current_stage: "Failed",
         error: `File ${file.path} failed after retry: ${message}`.slice(0, 3000),
@@ -278,7 +291,7 @@ async function processJob(job: Json) {
   }
 
   if (!source.trim()) throw new Error("No project source was generated.");
-  await assertJobActive(id);
+  await assertJobActive(id, leaseToken);
   const reviewData = await invokeAppigen({
     mode: "review",
     prompt,
@@ -289,7 +302,7 @@ async function processJob(job: Json) {
     model,
     safety: payload.safety,
   });
-  await assertJobActive(id);
+  await assertJobActive(id, leaseToken);
   if (typeof reviewData.code !== "string" || !reviewData.code.trim()) {
     throw new Error("The review stage returned no project source.");
   }
@@ -313,8 +326,9 @@ async function processJob(job: Json) {
     timestamp: Date.now(),
   };
   const finalMessages = [...previousMessages, completedMessage];
-  const { data: completed, error: completeError } = await supabase.rpc("complete_appigen_build_job", {
+  const { data: completed, error: completeError } = await supabase.rpc("complete_appigen_build_job_fenced", {
     p_job_id: id,
+    p_lease_token: leaseToken,
     p_project_id: projectId,
     p_user_id: userId,
     p_title: finalTitle,
@@ -355,9 +369,26 @@ Deno.serve(async (req: Request) => {
   if (!job) return json({ ok: true, idle: true });
 
   try {
+    const leaseToken = typeof (job as Json).lease_token === "string"
+      ? String((job as Json).lease_token)
+      : "";
+    if (!leaseToken) {
+      return json({
+        ok: false,
+        job_id: (job as Json).id,
+        error: "The worker claim did not include a lease token. Apply the lease-fencing migration before enabling this worker.",
+      }, 503);
+    }
+    if (!isBuildJobLeaseCurrent(job as Json, leaseToken)) {
+      throw new BuildJobCancelledError();
+    }
+
     const { data: consumedUpdate, error: consumeError } = await supabase.rpc(
-      "consume_appigen_build_prompt_update",
-      { p_job_id: String((job as Json).id) },
+      "consume_appigen_build_prompt_update_fenced",
+      {
+        p_job_id: String((job as Json).id),
+        p_lease_token: leaseToken,
+      },
     );
     if (consumeError) throw consumeError;
     if (consumedUpdate === true) {
@@ -366,6 +397,9 @@ Deno.serve(async (req: Request) => {
       if (refreshError) throw refreshError;
       job = refreshedJob;
     }
+    if (!isBuildJobLeaseCurrent(job as Json, leaseToken)) {
+      throw new BuildJobCancelledError();
+    }
     const result = await processJob(job as Json);
     return json({ ok: true, ...result });
   } catch (error) {
@@ -373,7 +407,10 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, job_id: (job as Json).id, stage: "cancelled" }, 200);
     }
     const message = error instanceof Error ? error.message : String(error);
-    try { await failOrRetry(job as Json, message); } catch (saveError) {
+    const leaseToken = typeof (job as Json).lease_token === "string"
+      ? String((job as Json).lease_token)
+      : "";
+    try { await failOrRetry(job as Json, leaseToken, message); } catch (saveError) {
       if (!(saveError instanceof BuildJobCancelledError)) console.error("Could not persist worker failure:", saveError);
     }
     console.error("AppiGen durable worker error:", message);

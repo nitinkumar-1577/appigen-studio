@@ -18,6 +18,7 @@ import { GithubModal } from "@/components/appigen/GithubModal";
 import { useApp } from "@/components/appigen/AppContext";
 import { Sparkles,Menu, MessageSquare, Eye, Github as GithubIcon,Plus,ArrowLeft } from "lucide-react";import { toast } from "@/hooks/use-toast";
 import { assertSupabaseFunctionAccess, supabase } from "@/integrations/supabase/client";
+import { asAppigenRuntimeClient } from "@/lib/backend/types";
 import { cn } from "@/lib/utils";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { buildDocFromPrompt } from "@/lib/preview/buildDocFromPrompt";
@@ -29,14 +30,14 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/integrations/supabase/
 import { readGeneratedBackendState } from "@/lib/backend/generatedAppBackendStorage";
 import { isNewAppPrompt, isProjectConversation } from "@/lib/projects/promptIntent";
 import { formatImplementationPlan } from "@/lib/projects/implementationPlan";
-import { mergeGeneratedFile, orderBuildFiles, runSequentialFileBuild, selectFilesForEdit, shouldAppendPromptToActiveBuild, validateBuildFileResponse, validateFileTree, type BuildFileProgress } from "@/lib/projects/buildWorkflow";
-import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, deleteLocalVersion, discardProjectDraft, readProjectChangeRecords, readProjectDraft, readLocalVersionsForProject, readProjectMemory, writeLocalVersion, writeProjectChangeRecord, writeProjectDraft, writeProjectMemory, writeProjectMessages, type ChatMessage, type LocalProjectVersion } from "@/lib/projects/projectStorage";
+import { mergeGeneratedFile, normalizeBuildFileProgress, orderBuildFiles, runSequentialFileBuild, selectFilesForEdit, shouldAppendPromptToActiveBuild, validateBuildFileResponse, validateFileTree, type BuildFileProgress } from "@/lib/projects/buildWorkflow";
+import { clearLocalVersions, clearProjectChangeRecords, clearProjectMemory, deleteLocalVersion, discardProjectDraft, readProjectChangeRecords, readProjectDraft, readLocalVersionsForProject, readProjectMemory, readWorkspaceNavigation, writeLocalVersion, writeProjectChangeRecord, writeProjectDraft, writeProjectMemory, writeProjectMessages, writeWorkspaceNavigation, type ChatMessage, type LocalProjectVersion } from "@/lib/projects/projectStorage";
 import { computeChangeRecord, formatChangeRecord } from "@/lib/projects/changeTracking";
 import { formatUnderstandingForPrompt, understandProject } from "@/lib/projects/projectUnderstanding";
-import { detectConflicts, formatMemoryForPrompt, updateProjectMemory } from "@/lib/projects/projectMemory";
+import { detectConflicts, formatMemoryForPrompt, normalizeProjectMemory, updateProjectMemory } from "@/lib/projects/projectMemory";
 import type { ProjectMemory } from "@/lib/projects/projectMemory";
-import { clearProjectVersions,saveProjectMemory, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectMemory, loadProjectVersions, pauseBuildJob, persistActivity, persistProject as persistProjectWithBase, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, type DurableBuildJob,type StoredProject, } from "@/lib/projects/projectRepository";
-import {loadLatestAccountBuildJob, loadLatestActiveBuildJob, subscribeToActiveBuildJobs, loadStudioSession, saveStudioSession, subscribeToStudioSession, loadAccountConversationArchive } from "@/lib/projects/projectRepository";
+import { clearProjectVersions,saveProjectMemory, createProjectVersion, deleteProject, deleteProjectVersion, enqueueBuildJob, loadLatestBuildJob, loadProject, loadProjectMemory, loadProjectVersions, pauseBuildJob, persistActivity, persistProject as persistProjectWithBase, persistProjectThumbnail, resumeBuildJob, saveBuildCheckpoint, subscribeToBuildJob, subscribeToProjectSync, toJson, type DurableBuildJob,type StoredProject, } from "@/lib/projects/projectRepository";
+import {acceptRemoteStudioSession, isNewerStudioSession, loadLatestAccountBuildJob, loadLatestActiveBuildJob, subscribeToActiveBuildJobs, loadStudioSession, saveStudioSession, StudioSessionConflictError, subscribeToStudioSession, loadAccountConversationArchive } from "@/lib/projects/projectRepository";
 import { readAppPreferences, readGenerationSettings, recordActivity } from "@/lib/appPreferences";
 import { trackAnonymousUsage } from "@/lib/telemetry";
 import { analyzeIntent, asksAboutArchivedConversation,normalizeConversationSearchTerm, intentSummary,normalizeHinglishRecallPrompt,  isVagueNewAppPrompt, resolveFollowUp, responseLanguageInstruction, shouldAllowResolvedBuild } from "@/lib/projects/conversationIntelligence";
@@ -49,10 +50,11 @@ import {
 } from "@/lib/projects/conversationActivity";
 import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, emptyQualityState, finalizeRepairAttempt, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, type CheckStatus, type QualityState, type RepairAttempt, type RuntimeIssue } from "@/lib/projects/qualityEngine";
 import { hasGeneratedAppSource, hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
+import { DEFAULT_SPLIT_RATIO, getWorkspaceCreateId, resolveStoredSplitRatio, shouldMountMyAppsPage, shouldRestoreActiveBuild } from "@/lib/projects/workspaceNavigation";
 import { mergeProjectMessages } from "@/lib/projects/projectWriteCoordinator";
 
 const SPLIT_STORAGE_KEY = "appigen.studio.split.v1";
-const DEFAULT_SPLIT_RATIO = 30;
+const appigenSupabase = asAppigenRuntimeClient(supabase);
 const openProjectRequests = new Map<string, Promise<void>>();
 const clampSplitRatio = (value: number) => Math.min(45, Math.max(20, Math.round(value)));
 export const shouldAutoHideSidebar = (isGenerating: boolean, wasGenerating: boolean) => isGenerating && !wasGenerating;
@@ -79,8 +81,7 @@ export function resolveSplitDrop(layout: number[], startLayout: number[], lastRa
 
 const readSplitRatio = () => {
   try {
-    const value = Number(localStorage.getItem(SPLIT_STORAGE_KEY));
-    if (Number.isFinite(value) && value >= 20 && value <= 45) return value;
+    return resolveStoredSplitRatio(localStorage.getItem(SPLIT_STORAGE_KEY));
   } catch {
     // Storage may be unavailable; fall back to the default split.
   }
@@ -204,11 +205,41 @@ const Index = () => {
   const currentPromptRef = useRef(prompt);
   const currentTitleRef = useRef(projectTitle);
   const currentMessagesRef = useRef(messages);
+  const currentProjectIdRef = useRef(projectId);
   currentPromptRef.current = prompt;
   currentTitleRef.current = projectTitle;
   currentMessagesRef.current = messages;
+  currentProjectIdRef.current = projectId;
   const studioSessionHydratingRef = useRef(false);
   const lastStudioSessionSerializedRef = useRef<string | null>(null);
+  const lastRemoteSessionConflictRef = useRef<string | null>(null);
+  const activeBuildJobIdRef = useRef<string | null>(null);
+  const saveStudioSessionState = useCallback(
+    async (input: Parameters<typeof saveStudioSession>[0]) => {
+      try {
+        const saved = await saveStudioSession(input);
+        const canonical = acceptRemoteStudioSession(input.userId, saved) ?? saved;
+        lastStudioSessionSerializedRef.current = JSON.stringify({
+          project_id: canonical.project_id,
+          title: canonical.title,
+          prompt: canonical.prompt,
+          messages: canonical.messages,
+          active_build_job_id: canonical.active_build_job_id,
+        });
+        return saved;
+      } catch (error) {
+        if (error instanceof StudioSessionConflictError) {
+          toast({
+            title: "Studio changed in another session",
+            description: error.message,
+            variant: "destructive",
+          });
+        }
+        throw error;
+      }
+    },
+    [],
+  );
   const [versions, setVersions] = useState<LocalProjectVersion[]>(initialState.versions);
   const openedSavedProjectRef = useRef(false);
 const pendingSavedProjectRef = useRef<{
@@ -221,8 +252,10 @@ const workspaceSaveInFlightRef = useRef<{
   snapshot: NonNullable<typeof studioWorkspaceSnapshotRef.current>;
   promise: Promise<void>;
 } | null>(null);
-const workspaceCreateIdsRef = useRef(new WeakMap<object, string>());
+const workspaceCreateIdsRef = useRef(new Map<string, string>());
+const workspaceIdentityRef = useRef<string | null>(null);
 const projectSelectionRequestRef = useRef(0);
+const viewNavigationRequestRef = useRef(0);
 const requestSequenceRef = useRef(0);
 const newProjectInFlightRef = useRef(false);
 const [resumePendingProjectBuild, setResumePendingProjectBuild] = useState(false);
@@ -239,6 +272,8 @@ const studioWorkspaceSnapshotRef = useRef<{
   changeBaseCode: string | null;
   projectId: string | null;
   projectUpdatedAt: string | null;
+  projectThumbnail: string | null;
+  activeBuildJobId: string | null;
   lastSyncedCode: string | null;
   lastSyncedPrompt: string | null;
   lastSyncedTitle: string | null;
@@ -256,6 +291,7 @@ const studioWorkspaceSnapshotRef = useRef<{
   activityExplanation: string | undefined;
   partialBuild: { prompt: string; code: string; completedPaths: string[] } | null;
   durableQueueAccepted: boolean;
+  workspaceIdentity: string;
 } | null>(null);
 
 const [progressStage, setProgressStage] = useState("Planning");
@@ -343,6 +379,9 @@ const pendingBuildRef = useRef<{ title: string; provider: string; editMode: bool
   }, [isGeneratingApp]);
 
 const captureStudioWorkspaceSnapshot = () => ({
+    workspaceIdentity:
+      workspaceIdentityRef.current ??
+      (workspaceIdentityRef.current = crypto.randomUUID()),
     prompt,
     doc,
     projectTitle,
@@ -352,6 +391,8 @@ const captureStudioWorkspaceSnapshot = () => ({
     changeBaseCode,
     projectId,
     projectUpdatedAt,
+    projectThumbnail,
+    activeBuildJobId: activeBuildJobIdRef.current,
     lastSyncedCode,
     lastSyncedPrompt: lastSyncedPromptRef.current,
     lastSyncedTitle: lastSyncedTitleRef.current,
@@ -376,11 +417,67 @@ const captureStudioWorkspaceSnapshot = () => ({
     durableQueueAccepted: durableQueueAcceptedRef.current,
   });
 
-const saveStudioWorkspaceSnapshot = () => {
-  if (openedSavedProjectRef.current) return;
-
-  studioWorkspaceSnapshotRef.current = captureStudioWorkspaceSnapshot();
+const persistWorkspaceNavigation = (
+  page: "studio" | "apps",
+  selectedProjectId: string | null = null,
+  studioProjectId = studioWorkspaceSnapshotRef.current?.projectId ?? null,
+) => {
+  if (!session?.user.id) return;
+  writeWorkspaceNavigation({
+    userId: session.user.id,
+    page,
+    selectedProjectId,
+    studioProjectId,
+  });
 };
+
+const createWorkspaceSnapshotFromProject = useCallback((
+  project: StoredProject,
+  projectVersions: LocalProjectVersion[],
+  latestJob: DurableBuildJob | null,
+) => {
+  const isActive = Boolean(
+    latestJob && ["queued", "running", "retrying"].includes(latestJob.status),
+  );
+  const buildFiles = Array.isArray(latestJob?.build_files)
+    ? latestJob.build_files as unknown as BuildFileProgress[]
+    : [];
+  const buildTimeline = Array.isArray(latestJob?.build_timeline)
+    ? latestJob.build_timeline.filter((item): item is string => typeof item === "string")
+    : [];
+
+  return {
+    workspaceIdentity: project.id,
+    prompt: isActive ? "" : project.prompt,
+    doc: buildDocFromPrompt(project.prompt, project.code),
+    projectTitle: project.title,
+    titleManuallyEdited: project.title !== "Untitled Project",
+    lastCode: project.code,
+    workingCode: latestJob?.working_code || project.code,
+    changeBaseCode: null,
+    projectId: project.id,
+    projectUpdatedAt: project.updated_at,
+    projectThumbnail: project.thumbnail,
+    activeBuildJobId: isActive ? latestJob?.id ?? null : null,
+    lastSyncedCode: project.code,
+    lastSyncedPrompt: project.prompt,
+    lastSyncedTitle: project.title,
+    lastSyncedMessages: JSON.stringify(project.messages),
+    messages: [...project.messages],
+    versions: [...projectVersions],
+    qualityState: emptyQualityState(),
+    progressStage: latestJob?.current_stage || "Planning",
+    buildFiles,
+    buildTimeline,
+    isBuilding: isActive,
+    isGeneratingApp: isActive,
+    isChatThinking: false,
+    activityStartedAt: latestJob ? Date.parse(latestJob.created_at) : undefined,
+    activityExplanation: undefined,
+    partialBuild: null,
+    durableQueueAccepted: isActive,
+  };
+}, []);
 
 const persistProject = (
   input: Parameters<typeof persistProjectWithBase>[0],
@@ -426,14 +523,24 @@ const persistWorkspaceSnapshot = async (snapshot: NonNullable<typeof studioWorks
   if (inFlight) {
     await inFlight.promise;
     if (inFlight.snapshot === snapshot) return;
+    if (inFlight.snapshot.workspaceIdentity === snapshot.workspaceIdentity) {
+      snapshot.projectId = inFlight.snapshot.projectId;
+      snapshot.projectUpdatedAt = inFlight.snapshot.projectUpdatedAt;
+      snapshot.lastSyncedCode = inFlight.snapshot.lastSyncedCode;
+      snapshot.lastSyncedPrompt = inFlight.snapshot.lastSyncedPrompt;
+      snapshot.lastSyncedTitle = inFlight.snapshot.lastSyncedTitle;
+      snapshot.lastSyncedMessages = inFlight.snapshot.lastSyncedMessages;
+    }
     return persistWorkspaceSnapshot(snapshot);
   }
 
   const pending = (async () => {
     let createId: string | undefined;
     if (!snapshot.projectId) {
-      createId = workspaceCreateIdsRef.current.get(snapshot) ?? crypto.randomUUID();
-      workspaceCreateIdsRef.current.set(snapshot, createId);
+      createId = getWorkspaceCreateId(
+        workspaceCreateIdsRef.current,
+        snapshot.workspaceIdentity,
+      );
     }
     const savedId = await persistProject({
       projectId: snapshot.projectId,
@@ -477,10 +584,9 @@ const persistWorkspaceSnapshot = async (snapshot: NonNullable<typeof studioWorks
   }
 };
 
-const restoreStudioWorkspaceSnapshot = () => {
-  const snapshot = studioWorkspaceSnapshotRef.current;
-  if (!snapshot) return;
-
+const applyStudioWorkspaceSnapshot = useCallback((
+  snapshot: NonNullable<typeof studioWorkspaceSnapshotRef.current>,
+) => {
   setPrompt(snapshot.prompt);
   setDoc(snapshot.doc);
   setProjectTitle(snapshot.projectTitle);
@@ -490,6 +596,8 @@ const restoreStudioWorkspaceSnapshot = () => {
   setChangeBaseCode(snapshot.changeBaseCode);
   setProjectId(snapshot.projectId);
   setProjectUpdatedAt(snapshot.projectUpdatedAt);
+  setProjectThumbnail(snapshot.projectThumbnail);
+  activeBuildJobIdRef.current = snapshot.activeBuildJobId;
   setLastSyncedCode(snapshot.lastSyncedCode);
 
   lastSyncedPromptRef.current = snapshot.lastSyncedPrompt;
@@ -521,31 +629,139 @@ const restoreStudioWorkspaceSnapshot = () => {
     : null;
 
   durableQueueAcceptedRef.current = snapshot.durableQueueAccepted;
+  workspaceIdentityRef.current = snapshot.workspaceIdentity;
+}, []);
 
+const activateSavedProject = useCallback((
+  project: StoredProject,
+  projectVersions: LocalProjectVersion[],
+  latestJob: DurableBuildJob | null,
+  selectionId: number,
+) => {
+  const activeJob =
+    latestJob &&
+    ["paused", "queued", "running", "retrying"].includes(latestJob.status)
+      ? latestJob
+      : null;
+  const snapshot = createWorkspaceSnapshotFromProject(
+    project,
+    projectVersions,
+    latestJob,
+  );
+
+  applyStudioWorkspaceSnapshot(snapshot);
+  openedSavedProjectRef.current = true;
+  pendingSavedProjectRef.current = {
+    project,
+    versions: projectVersions,
+    activeJob,
+    selectionId,
+  };
+  setViewedSavedProject({ project, versions: projectVersions, activeJob });
+  setMobileStudioTab(
+    activeJob || hasGeneratedAppSource(project.code) ? "preview" : "chat",
+  );
+  setView("apps");
+  setSidebarActiveView("apps");
+  setSidebarPinned(true);
+  setSidebarHidden(false);
+  setSidebarOverlayOpen(false);
+  setMobileSidebarOpen(false);
+}, [applyStudioWorkspaceSnapshot, createWorkspaceSnapshotFromProject]);
+
+const restoreStudioWorkspaceSnapshot = () => {
+  const snapshot = studioWorkspaceSnapshotRef.current;
+  if (!snapshot) return;
+
+  applyStudioWorkspaceSnapshot(snapshot);
   openedSavedProjectRef.current = false;
   studioWorkspaceSnapshotRef.current = null;
 };
 
-const navigateView = (next: ViewKey) => {
+const navigateView = async (next: ViewKey) => {
+  const navigationRequest = ++viewNavigationRequestRef.current;
   const returningToSavedWorkspace =
     next === "studio" && view === "apps" && Boolean(viewedSavedProject);
-  if (viewedSavedProject && next !== "studio") {
-    setViewedSavedProject(null);
-  }
-  // Restore the previous Studio workspace only when explicitly leaving a saved project.
-  if (returningToSavedWorkspace && studioWorkspaceSnapshotRef.current) {
-    restoreStudioWorkspaceSnapshot();
-  }
-  if (returningToSavedWorkspace) setViewedSavedProject(null);
+  const restoringPreviousStudioWorkspace =
+    next === "studio" &&
+    view === "apps" &&
+    Boolean(studioWorkspaceSnapshotRef.current);
 
-  // Save Studio workspace only when moving directly from Studio to My Apps.
   if (
     next === "apps" &&
     view === "studio" &&
     !openedSavedProjectRef.current
   ) {
-    saveStudioWorkspaceSnapshot();
+    const snapshot = captureStudioWorkspaceSnapshot();
+    const code = snapshot.workingCode ?? snapshot.lastCode ?? snapshot.partialBuild?.code ?? "";
+    const meaningful = hasMeaningfulStudioWork({
+      prompt: snapshot.prompt,
+      code,
+      messages: snapshot.messages,
+      hasUserContent: snapshot.titleManuallyEdited,
+      hasActiveBuild:
+        snapshot.isBuilding ||
+        snapshot.isGeneratingApp ||
+        snapshot.durableQueueAccepted ||
+        Boolean(snapshot.partialBuild),
+    });
+
+    if (meaningful && session?.user.id) {
+      try {
+        await persistWorkspaceSnapshot(snapshot);
+        if (snapshot.projectId) {
+          await saveStudioSessionState({
+            userId: session.user.id,
+            projectId: snapshot.projectId,
+            title: snapshot.projectTitle,
+            prompt: snapshot.prompt,
+            messages: snapshot.messages,
+            activeBuildJobId: snapshot.activeBuildJobId,
+          });
+        }
+      } catch (error) {
+        toast({
+          title: "Studio workspace could not be saved",
+          description: error instanceof Error ? error.message : "Please retry before switching projects.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+    if (navigationRequest !== viewNavigationRequestRef.current) return;
+
+    studioWorkspaceSnapshotRef.current = snapshot;
   }
+
+  if (viewedSavedProject && next !== "studio") {
+    setViewedSavedProject(null);
+  }
+  const workspaceToRestore = studioWorkspaceSnapshotRef.current;
+  if (restoringPreviousStudioWorkspace && workspaceToRestore) {
+    if (session?.user.id) {
+      try {
+        await saveStudioSessionState({
+          userId: session.user.id,
+          projectId: workspaceToRestore.projectId,
+          title: workspaceToRestore.projectTitle,
+          prompt: workspaceToRestore.prompt,
+          messages: workspaceToRestore.messages,
+          activeBuildJobId: workspaceToRestore.activeBuildJobId,
+        });
+      } catch (error) {
+        toast({
+          title: "Studio session could not be synced",
+          description: error instanceof Error ? error.message : "The restored workspace remains available on this device.",
+          variant: "destructive",
+        });
+      }
+    }
+    if (navigationRequest !== viewNavigationRequestRef.current) return;
+    restoreStudioWorkspaceSnapshot();
+  }
+  if (navigationRequest !== viewNavigationRequestRef.current) return;
+
+  if (returningToSavedWorkspace) setViewedSavedProject(null);
 
   setSidebarHidden(false);
   setSidebarPinned(true);
@@ -554,6 +770,15 @@ const navigateView = (next: ViewKey) => {
   setSidebarActiveView(next);
   setSidebarOverlayOpen(false);
   setMobileSidebarOpen(false);
+
+  if (next === "studio" || next === "apps") {
+    persistWorkspaceNavigation(
+      next,
+      next === "apps" && !returningToSavedWorkspace
+        ? viewedSavedProject?.project.id ?? null
+        : null,
+    );
+  }
 };
   useEffect(() => {
     if (!isBuilding && !partialBuildRef.current) setWorkingCode(lastCode);
@@ -640,6 +865,15 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
   const [accountProjectLoading, setAccountProjectLoading] = useState(false);
   useEffect(() => {
     if (!authReady) return;
+      workspaceIdentityRef.current = crypto.randomUUID();
+      workspaceCreateIdsRef.current.clear();
+    projectSelectionRequestRef.current += 1;
+    viewNavigationRequestRef.current += 1;
+    openedSavedProjectRef.current = false;
+    pendingSavedProjectRef.current = null;
+    studioWorkspaceSnapshotRef.current = null;
+    activeBuildJobIdRef.current = null;
+    setViewedSavedProject(null);
     if (!user || !session?.user.id) {
       if (previousUserRef.current) {
         setProjectId(null);
@@ -653,6 +887,8 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
         setVersions([]);
         setDoc(buildDocFromPrompt(""));
       }
+      setView("studio");
+      setSidebarActiveView("studio");
       previousUserRef.current = false;
       setAccountProjectLoading(false);
       return;
@@ -682,54 +918,99 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
       const restoreRequestId = projectSelectionRequestRef.current;
 
       try {
+        const navigation = readWorkspaceNavigation(userId);
         const saved = await loadStudioSession(userId);
         if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
 
-        if (!saved) return;
+        if (saved) {
+          lastStudioSessionSerializedRef.current = JSON.stringify({
+            project_id: saved.project_id,
+            title: saved.title,
+            prompt: saved.prompt,
+            messages: saved.messages,
+            active_build_job_id: saved.active_build_job_id,
+          });
+          activeBuildJobIdRef.current = saved.active_build_job_id;
 
-        lastStudioSessionSerializedRef.current = JSON.stringify({
-          project_id: saved.project_id,
-          title: saved.title,
-          prompt: saved.prompt,
-          messages: saved.messages,
-        });
+          setProjectTitle(saved.title || "Untitled Project");
+          setTitleManuallyEdited(Boolean(saved.title && saved.title !== "Untitled Project"));
+          setPrompt(saved.prompt || "");
+          setMessages(saved.messages || []);
 
-        setProjectTitle(saved.title || "Untitled Project");
-        setTitleManuallyEdited(Boolean(saved.title && saved.title !== "Untitled Project"));
-        setPrompt(saved.prompt || "");
-        setMessages(saved.messages || []);
+          if (saved.project_id) {
+            const project = await loadProject(saved.project_id, userId);
+            if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
+            writeProjectMemory(
+              project.id,
+              normalizeProjectMemory(project.project_memory, project.id, project.id),
+            );
 
-        if (saved.project_id) {
-         const project = await loadProject(saved.project_id, userId);
-if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
-writeProjectMemory(project.id, project.project_memory as ProjectMemory);
+            const projectVersions = await loadProjectVersions(project.id, userId);
+            if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
 
-          const projectVersions = await loadProjectVersions(project.id, userId);
-          if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
+            const latestJob = await loadLatestBuildJob(project.id, userId);
+            if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
 
-          setProjectId(project.id);
-          setProjectUpdatedAt(project.updated_at);
-          setProjectTitle(project.title);
-    setPrompt(saved.prompt || "");
-          setLastCode(project.code);
-          setWorkingCode(project.code);
-          setMessages(project.messages);
-          setVersions(projectVersions);
-          setDoc(buildDocFromPrompt(project.prompt, project.code));
+            const matchingJob =
+              latestJob &&
+              ["queued", "running", "retrying"].includes(latestJob.status) &&
+              saved.active_build_job_id !== latestJob.id
+                ? null
+                : latestJob;
+            const snapshot = createWorkspaceSnapshotFromProject(project, projectVersions, matchingJob);
+            applyStudioWorkspaceSnapshot(snapshot);
+            setProjectThumbnail(project.thumbnail);
+          } else {
+            activeBuildJobIdRef.current = null;
+            setProjectId(null);
+            setLastCode(null);
+            setWorkingCode(null);
+            setVersions([]);
+            setDoc(buildDocFromPrompt(saved.prompt || ""));
+          }
 
-          setLastSyncedCode(project.code);
-          lastSyncedPromptRef.current = project.prompt;
-          lastSyncedTitleRef.current = project.title;
-          lastSyncedMessagesRef.current = JSON.stringify(project.messages);
-        } else {
-          setProjectId(null);
-          setLastCode(null);
-          setWorkingCode(null);
-          setVersions([]);
-          setDoc(buildDocFromPrompt(saved.prompt || ""));
+          promptDirtyRef.current = false;
         }
 
-        promptDirtyRef.current = false;
+        if (
+          navigation?.studioProjectId &&
+          navigation.studioProjectId !== saved?.project_id &&
+          navigation.studioProjectId !== navigation.selectedProjectId
+        ) {
+          const [studioProject, studioVersions, studioJob] = await Promise.all([
+            loadProject(navigation.studioProjectId, userId),
+            loadProjectVersions(navigation.studioProjectId, userId),
+            loadLatestBuildJob(navigation.studioProjectId, userId),
+          ]);
+          if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
+          studioWorkspaceSnapshotRef.current = createWorkspaceSnapshotFromProject(
+            studioProject,
+            studioVersions,
+            studioJob,
+          );
+        }
+
+        if (navigation?.page === "apps" && navigation.selectedProjectId) {
+          const [selectedProject, selectedVersions, selectedJob] = await Promise.all([
+            loadProject(navigation.selectedProjectId, userId),
+            loadProjectVersions(navigation.selectedProjectId, userId),
+            loadLatestBuildJob(navigation.selectedProjectId, userId),
+          ]);
+          if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
+          const projectMemory = await loadProjectMemory(selectedProject.id, userId);
+          if (disposed || restoreRequestId !== projectSelectionRequestRef.current || openedSavedProjectRef.current) return;
+          writeProjectMemory(selectedProject.id, projectMemory);
+          setProjectThumbnail(selectedProject.thumbnail);
+          activateSavedProject(
+            selectedProject,
+            selectedVersions,
+            selectedJob,
+            restoreRequestId,
+          );
+        } else if (navigation) {
+          setView(navigation.page);
+          setSidebarActiveView(navigation.page);
+        }
       } catch (error) {
         console.warn("Could not restore Studio session", error);
       } finally {
@@ -744,7 +1025,13 @@ writeProjectMemory(project.id, project.project_memory as ProjectMemory);
       studioSessionHydratingRef.current = false;
    
     };
-  }, [authReady, session?.user.id]);
+  }, [
+    authReady,
+    session?.user.id,
+    activateSavedProject,
+    applyStudioWorkspaceSnapshot,
+    createWorkspaceSnapshotFromProject,
+  ]);
     useEffect(() => {
     if (!authReady || !session?.user.id) return;
 
@@ -753,6 +1040,7 @@ writeProjectMemory(project.id, project.project_memory as ProjectMemory);
 
     const unsubscribe = subscribeToStudioSession(userId, (remote) => {
       void (async () => {
+        if (!isNewerStudioSession(userId, remote)) return;
         const remoteMessages = Array.isArray(remote.messages) ? remote.messages : [];
         
         const remoteSnapshot = JSON.stringify({
@@ -760,12 +1048,14 @@ writeProjectMemory(project.id, project.project_memory as ProjectMemory);
           title: remote.title,
           prompt: remote.prompt,
           messages: remoteMessages,
+          active_build_job_id: remote.active_build_job_id,
         });
 
-        if (remoteSnapshot === lastStudioSessionSerializedRef.current) return;
+        if (remoteSnapshot === lastStudioSessionSerializedRef.current) {
+          acceptRemoteStudioSession(userId, remote);
+          return;
+        }
         if (studioSessionHydratingRef.current) return;
-     if (remoteSnapshot === lastStudioSessionSerializedRef.current) return;
-if (studioSessionHydratingRef.current) return;
 
 const wasViewingSavedProject = openedSavedProjectRef.current;
 const studioSnapshot = wasViewingSavedProject
@@ -847,7 +1137,14 @@ const isRemoteStudioReset =
   remoteMessages.length === 0;
 
 if (isRemoteStudioReset && projectId && !wasViewingSavedProject) {
-  lastStudioSessionSerializedRef.current = remoteSnapshot;
+  const canonical = acceptRemoteStudioSession(userId, remote) ?? remote;
+  lastStudioSessionSerializedRef.current = JSON.stringify({
+    project_id: canonical.project_id,
+    title: canonical.title,
+    prompt: canonical.prompt,
+    messages: canonical.messages,
+    active_build_job_id: canonical.active_build_job_id,
+  });
   resetDeletedProject();
   return;
 }
@@ -857,6 +1154,7 @@ const localSnapshot = JSON.stringify({
   title: currentTitleRef.current,
   prompt: currentPromptRef.current,
   messages: currentMessagesRef.current,
+  active_build_job_id: activeBuildJobIdRef.current,
 });
 
 if (
@@ -864,6 +1162,15 @@ if (
   lastStudioSessionSerializedRef.current !== null &&
   localSnapshot !== lastStudioSessionSerializedRef.current
 ) {
+  if (lastRemoteSessionConflictRef.current !== remote.updated_at) {
+    lastRemoteSessionConflictRef.current = remote.updated_at;
+    toast({
+      title: "Studio changed in another session",
+      description:
+        "Your local workspace is preserved. Review the latest session before continuing to avoid replacing newer changes.",
+      variant: "destructive",
+    });
+  }
   return;
 }
         activateStudioView();
@@ -875,12 +1182,18 @@ if (
 
             writeProjectMemory(
               project.id,
-              project.project_memory as ProjectMemory,
+              normalizeProjectMemory(project.project_memory, project.id, project.id),
             );
 
             const projectVersions = await loadProjectVersions(project.id, userId);
 
-  if (disposed || openedSavedProjectRef.current) return;
+            if (
+              disposed ||
+              openedSavedProjectRef.current ||
+              !isNewerStudioSession(userId, remote)
+            ) {
+              return;
+            }
             setProjectId(project.id);
             setProjectUpdatedAt(project.updated_at);
             setProjectTitle(project.title);
@@ -911,7 +1224,15 @@ if (
             lastSyncedMessagesRef.current = JSON.stringify(remoteMessages);
           }
 
-          lastStudioSessionSerializedRef.current = remoteSnapshot;
+          activeBuildJobIdRef.current = remote.active_build_job_id;
+          const canonical = acceptRemoteStudioSession(userId, remote) ?? remote;
+          lastStudioSessionSerializedRef.current = JSON.stringify({
+            project_id: canonical.project_id,
+            title: canonical.title,
+            prompt: canonical.prompt,
+            messages: canonical.messages,
+            active_build_job_id: canonical.active_build_job_id,
+          });
           promptDirtyRef.current = false;
         } catch (error) {
           console.warn("Could not apply remote Studio session", error);
@@ -936,6 +1257,7 @@ if (
     title: projectTitle,
     prompt,
     messages,
+    active_build_job_id: activeBuildJobIdRef.current,
   });
 
   if (snapshot === lastStudioSessionSerializedRef.current) return;
@@ -943,24 +1265,40 @@ if (
   const timeoutId = window.setTimeout(() => {
     if (studioSessionHydratingRef.current || openedSavedProjectRef.current) return;
 
-    void saveStudioSession({
+    void saveStudioSessionState({
       userId,
       projectId,
       title: projectTitle,
       prompt,
       messages,
-      ...(projectId ? {} : { activeBuildJobId: null }),
+      activeBuildJobId: activeBuildJobIdRef.current,
     })
       .then(() => {
         lastStudioSessionSerializedRef.current = snapshot;
       })
       .catch((error) => {
         console.warn("Could not auto-save Studio session", error);
+      if (!(error instanceof StudioSessionConflictError)) {
+        toast({
+          title: "Studio session could not be synced",
+          description:
+            error instanceof Error ? error.message : "Your local workspace is preserved. Retry after reconnecting.",
+          variant: "destructive",
+        });
+      }
       });
   }, 600);
 
   return () => window.clearTimeout(timeoutId);
-}, [authReady, session?.user.id, projectId, projectTitle, prompt, messages]);
+}, [
+  authReady,
+  session?.user.id,
+  projectId,
+  projectTitle,
+  prompt,
+  messages,
+  saveStudioSessionState,
+]);
 
   useEffect(() => {
     if (!authReady || !session?.user.id) return;
@@ -969,43 +1307,41 @@ if (
     const restoringJobs = new Set<string>();
 
     const restoreActiveBuild = async (job: DurableBuildJob) => {
-      if (disposed || !["queued", "running", "retrying"].includes(job.status)) return;
-const savedSession = await loadStudioSession(session.user.id);
-
-if (disposed) return;
-
-if (!savedSession || savedSession.active_build_job_id !== job.id) {
-  return;
-}
-      // This project is already open; its project-level listener handles updates.
-      if (projectId === job.project_id) return;
-
-    
+      if (disposed || job.user_id !== session.user.id || openedSavedProjectRef.current) return;
       if (restoringJobs.has(job.id)) return;
-
       restoringJobs.add(job.id);
 
-            try {
-        const project = await loadProject(job.project_id, session.user.id);
+      let restored = false;
+      try {
+        const savedSession = await loadStudioSession(session.user.id);
         if (disposed) return;
+        if (!savedSession || !shouldRestoreActiveBuild(job, {
+          userId: session.user.id,
+          activeJobId: savedSession.active_build_job_id,
+          currentProjectId: currentProjectIdRef.current,
+          isSavedProjectOpen: openedSavedProjectRef.current,
+        })) return;
+
+        const project = await loadProject(job.project_id, session.user.id);
+        if (disposed || openedSavedProjectRef.current) return;
 
         writeProjectMemory(
           project.id,
-          project.project_memory as ProjectMemory,
+          normalizeProjectMemory(project.project_memory, project.id, project.id),
         );
 
         const projectVersions = await loadProjectVersions(
           job.project_id,
           session.user.id,
         );
-        if (disposed) return;
+        if (disposed || openedSavedProjectRef.current) return;
 
         setProjectId(project.id);
         setProjectUpdatedAt(project.updated_at);
         setProjectTitle(project.title);
         setTitleManuallyEdited(true);
-
-      setPrompt("");
+        setProjectThumbnail(project.thumbnail);
+        setPrompt(savedSession.prompt || "");
         setLastCode(project.code);
         setWorkingCode(job.working_code || project.code);
         setMessages(project.messages);
@@ -1018,6 +1354,7 @@ if (!savedSession || savedSession.active_build_job_id !== job.id) {
         lastSyncedMessagesRef.current = JSON.stringify(project.messages);
         promptDirtyRef.current = false;
 
+        activeBuildJobIdRef.current = job.id;
         durableQueueAcceptedRef.current = true;
         setIsBuilding(true);
         setIsGeneratingApp(true);
@@ -1036,8 +1373,11 @@ setActivityStartedAt(Date.parse(job.created_at));
               )
             : [],
         );
+        restored = true;
       } catch (error) {
         console.warn("Could not restore active build on this device", error);
+      } finally {
+        if (!restored) restoringJobs.delete(job.id);
       }
     };
 
@@ -1076,7 +1416,7 @@ const unsubscribeSession = subscribeToStudioSession(
   unsubscribe();
   unsubscribeSession();
 };
-  }, [authReady, session?.user.id, projectId, lastCode]);
+  }, [authReady, session?.user.id]);
 
 
   useEffect(() => {
@@ -1170,6 +1510,10 @@ const unsubscribeSession = subscribeToStudioSession(
       if (disposed) return;
 
       const active = ["queued", "running", "retrying"].includes(job.status);
+      if (job.user_id !== session.user.id || job.project_id !== projectId) return;
+      if (activeBuildJobIdRef.current && activeBuildJobIdRef.current !== job.id) return;
+      if (active && activeBuildJobIdRef.current !== job.id) return;
+      activeBuildJobIdRef.current = active ? job.id : null;
 
       if (active) {
         durableQueueAcceptedRef.current = true;
@@ -1322,14 +1666,9 @@ const unsubscribeSession = subscribeToStudioSession(
       toast({ title: "No project to check", description: "Build or load a project first." });
       return;
     }
-    setQualityRunning(true);
-    try {
-      // Deterministic/static checks run in-browser; build/TS/full test execution are reported as unsupported where no toolchain exists.
-      refreshQuality({ code: lastCode });
-      toast({ title: "Quality checks updated", description: "Static validation, structure analysis, and preview/runtime signals evaluated." });
-    } finally {
-      setQualityRunning(false);
-    }
+    // Deterministic/static checks run in-browser; build/TS/full test execution are reported as unsupported where no toolchain exists.
+    refreshQuality({ code: lastCode });
+    toast({ title: "Quality checks updated", description: "Static validation, structure analysis, and preview/runtime signals evaluated." });
   };
 
   const rollbackRepairAttempt = async (attempt: RepairAttempt) => {
@@ -1588,6 +1927,7 @@ const unsubscribeSession = subscribeToStudioSession(
   };
 
   const handleBuild = async (stage?: string) => {
+    let planMessageTimestamp: number | null = null;
     const isDeferredSelectedProjectBuild =
       deferredSelectedProjectBuildRef.current;
     deferredSelectedProjectBuildRef.current = false;
@@ -1603,6 +1943,7 @@ const unsubscribeSession = subscribeToStudioSession(
       setSidebarActiveView("studio");
       setSidebarPinned(true);
       setSidebarHidden(false);
+      persistWorkspaceNavigation("studio");
     }
     const requestSequence = ++requestSequenceRef.current;
     let chatSaveUpdatedAt = projectUpdatedAt;
@@ -1922,24 +2263,26 @@ if (
             Array.isArray(payload.messages) ? payload.messages : [],
             [...messages, submitted],
           );
-          const { error } = await supabase.rpc(
+          const { error } = await appigenSupabase.rpc(
             "submit_appigen_build_prompt_update",
             {
               p_job_id: selectedJob.id,
               p_prompt: trimmed,
-              p_messages: updatedMessages,
+              p_messages: toJson(updatedMessages),
             },
           );
           if (error) throw error;
 
           setMessages(updatedMessages);
           setPrompt("");
+          activeBuildJobIdRef.current = selectedJob.id;
           setIsBuilding(true);
           setIsGeneratingApp(true);
           setView("studio");
           setSidebarActiveView("studio");
+          persistWorkspaceNavigation("studio");
           setMobileStudioTab("chat");
-          void saveStudioSession({
+          void saveStudioSessionState({
             userId: session.user.id,
             projectId,
             title:
@@ -1999,22 +2342,23 @@ if (
             ? payload.messages as ChatMessage[]
             : messages;
           const updatedMessages = [...storedMessages, submitted];
-          const { error } = await supabase.rpc(
+          const { error } = await appigenSupabase.rpc(
             "submit_appigen_build_prompt_update",
             {
               p_job_id: activeJob.id,
               p_prompt: trimmed,
-              p_messages: updatedMessages,
+              p_messages: toJson(updatedMessages),
             },
           );
           if (error) throw error;
 
           setMessages(updatedMessages);
           setPrompt("");
+          activeBuildJobIdRef.current = activeJob.id;
           setIsBuilding(true);
           setIsGeneratingApp(true);
           setMobileStudioTab("chat");
-          void saveStudioSession({
+          void saveStudioSessionState({
             userId: session.user.id,
             projectId,
             title:
@@ -2065,6 +2409,12 @@ if (
             if (!resumedJob) {
               throw new Error("The saved project's paused build could not be resumed.");
             }
+            activeBuildJobIdRef.current = resumedJob.id;
+          } else if (
+            latestJob &&
+            ["queued", "running", "retrying"].includes(latestJob.status)
+          ) {
+            activeBuildJobIdRef.current = latestJob.id;
           }
           if (requestSequence !== requestSequenceRef.current) return;
           pendingSavedProjectRef.current = null;
@@ -2153,7 +2503,7 @@ if (
       setChangeBaseCode(null);
 
       const restoredFiles = Array.isArray(selectedActiveJob?.build_files)
-        ? selectedActiveJob.build_files as BuildFileProgress[]
+        ? normalizeBuildFileProgress(selectedActiveJob.build_files)
         : [];
       const restoredTimeline = Array.isArray(selectedActiveJob?.build_timeline)
         ? selectedActiveJob.build_timeline as string[]
@@ -2179,8 +2529,14 @@ if (
       setIsGeneratingApp(Boolean(selectedActiveJob));
       setIsChatThinking(false);
 
+      activeBuildJobIdRef.current =
+        selectedActiveJob &&
+        ["queued", "running", "retrying"].includes(selectedActiveJob.status)
+          ? selectedActiveJob.id
+          : null;
       setView("studio");
       setSidebarActiveView("studio");
+      persistWorkspaceNavigation("studio");
       setSidebarPinned(true);
       setSidebarHidden(false);
       setSidebarOverlayOpen(false);
@@ -2309,6 +2665,7 @@ if (clarifyFirst) {
     if (!questionMode) {
   setView("studio");
   setSidebarActiveView("studio");
+      persistWorkspaceNavigation("studio");
 }
     setMobileStudioTab(questionMode ? "chat" : "preview");
     setProgressStage("Planning");
@@ -2437,10 +2794,11 @@ activeRequestModeRef.current = questionMode ? "chat" : "build";
           },
         });
               setActivityStartedAt(Date.parse(queuedJob.created_at));
+activeBuildJobIdRef.current = queuedJob.id;
 durableQueueAcceptedRef.current = true;
 setMessages(queuedMessages);
 
-await saveStudioSession({
+await saveStudioSessionState({
   userId: session.user.id,
   projectId: durableProjectId,
   title: durableTitle,
@@ -2741,7 +3099,7 @@ if (user && session?.user.id && projectId) {
       if (planExplanation) { resolvedExplanation = planExplanation; setActivityExplanation(planExplanation); }
       if (!editMode && planTitle && !titleManuallyEdited) { planTitleApplied = planTitle; setProjectTitle(planTitle); }
 
-const planMessageTimestamp = Date.now();
+planMessageTimestamp = Date.now();
 
 buildMessages = [
   ...nextMessages,
@@ -3761,7 +4119,7 @@ const userId = session?.user.id;
       : await loadLatestActiveBuildJob(userId);
     if (!activeJob || !["queued", "running", "retrying"].includes(activeJob.status)) return;
 
-    const { data, error } = await supabase.rpc(
+    const { data, error } = await appigenSupabase.rpc(
       "cancel_appigen_build_job",
       { p_job_id: activeJob.id }
     );
@@ -3773,6 +4131,8 @@ const userId = session?.user.id;
         title: "Build already finished",
         description: "There is no active build left to stop.",
       });
+    } else {
+      activeBuildJobIdRef.current = null;
     }
   } catch (error) {
     toast({
@@ -3796,6 +4156,7 @@ const userId = session?.user.id;
      const newProject = async () => {
     if (newProjectInFlightRef.current) return;
     newProjectInFlightRef.current = true;
+       viewNavigationRequestRef.current += 1;
     const userId = session?.user.id;
 
     try {
@@ -3876,7 +4237,7 @@ if (latestJob) {
 
       // Detach the old project only after preservation succeeds.
       if (userId) {
-        await saveStudioSession({
+        await saveStudioSessionState({
           userId,
           projectId: null,
           title: "Untitled Project",
@@ -3890,12 +4251,15 @@ if (latestJob) {
       abortRef.current = null;
       activeRequestModeRef.current = null;
       durableQueueAcceptedRef.current = false;
+      activeBuildJobIdRef.current = null;
       requestSequenceRef.current += 1;
       projectSelectionRequestRef.current += 1;
       pendingSavedProjectRef.current = null;
       deferredSelectedProjectBuildRef.current = false;
       pendingBuildPromptRef.current = null;
       studioWorkspaceSnapshotRef.current = null;
+      workspaceIdentityRef.current = crypto.randomUUID();
+      workspaceCreateIdsRef.current.clear();
       openedSavedProjectRef.current = false;
       setViewedSavedProject(null);
       setResumePendingProjectBuild(false);
@@ -3946,6 +4310,7 @@ if (latestJob) {
       setSidebarHidden(false);
       setSidebarOverlayOpen(false);
       setMobileSidebarOpen(false);
+      persistWorkspaceNavigation("studio", null, null);
 
       discardProjectDraft();
     } catch (error) {
@@ -4268,6 +4633,7 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
   const existingRequest = openProjectRequests.get(requestKey);
   if (existingRequest) return existingRequest;
 
+  viewNavigationRequestRef.current += 1;
   const requestId = ++projectSelectionRequestRef.current;
   const request = (async () => {
     try {
@@ -4316,7 +4682,7 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
       const previousSessionSnapshot = lastStudioSessionSerializedRef.current;
       lastStudioSessionSerializedRef.current = selectedSessionSnapshot;
       try {
-        await saveStudioSession({
+        await saveStudioSessionState({
           userId,
           projectId: project.id,
           title: project.title,
@@ -4340,70 +4706,9 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
         activeRequestModeRef.current = null;
       }
 
-      openedSavedProjectRef.current = true;
-      pendingSavedProjectRef.current = {
-        project,
-        versions: projectVersions,
-        activeJob,
-        selectionId: requestId,
-      };
-
-      setProjectId(project.id);
-      setProjectUpdatedAt(project.updated_at);
-      setProjectTitle(project.title);
-      setTitleManuallyEdited(true);
-      setPrompt(project.prompt || "");
-      setLastCode(project.code || "");
-      setLastSyncedCode(project.code || "");
-      setWorkingCode(activeJob?.working_code || project.code || "");
-      setDoc(buildDocFromPrompt(project.prompt || "", project.code || ""));
-      setMessages(project.messages || []);
-      setVersions(projectVersions);
-      setQualityState(emptyQualityState());
-      setChangeBaseCode(null);
-
-      lastSyncedPromptRef.current = project.prompt || "";
-      lastSyncedTitleRef.current = project.title;
-      lastSyncedMessagesRef.current = JSON.stringify(project.messages || []);
-
-      const restoredFiles = Array.isArray(activeJob?.build_files)
-        ? activeJob.build_files as unknown as BuildFileProgress[]
-        : [];
-      const restoredTimeline = Array.isArray(activeJob?.build_timeline)
-        ? activeJob.build_timeline as unknown as string[]
-        : [];
-      buildFilesRef.current = restoredFiles;
-      buildTimelineRef.current = restoredTimeline;
-      setBuildFiles(restoredFiles);
-      setBuildTimeline(restoredTimeline);
-
-      const jobRunning = Boolean(
-        activeJob &&
-        ["queued", "running", "retrying"].includes(activeJob.status),
-      );
-      setProgressStage(activeJob?.current_stage || "Planning");
-      setActivityStartedAt(activeJob ? Date.parse(activeJob.created_at) : undefined);
-      setActivityExplanation(undefined);
-      setIsBuilding(jobRunning);
-      setIsGeneratingApp(jobRunning);
-      setIsChatThinking(false);
-      partialBuildRef.current = null;
-      durableQueueAcceptedRef.current = jobRunning;
-      setMobileStudioTab(
-        activeJob || hasGeneratedAppSource(project.code) ? "preview" : "chat",
-      );
-
-      setViewedSavedProject({
-        project,
-        versions: projectVersions,
-        activeJob,
-      });
-      setView("apps");
-      setSidebarActiveView("apps");
-      setSidebarPinned(true);
-      setSidebarHidden(false);
-      setSidebarOverlayOpen(false);
-      setMobileSidebarOpen(false);
+      setProjectThumbnail(project.thumbnail);
+      activateSavedProject(project, projectVersions, latestJob, requestId);
+      persistWorkspaceNavigation("apps", project.id);
     } catch (error) {
       if (requestId !== projectSelectionRequestRef.current) return;
       toast({
@@ -4477,10 +4782,12 @@ workspaceActive={(view === "studio" && hasAppWorkspace) || Boolean(viewedSavedPr
     type="button"
     onClick={() => {
       pendingSavedProjectRef.current = null;
+      const studioProjectId = studioWorkspaceSnapshotRef.current?.projectId ?? null;
       setViewedSavedProject(null);
       restoreStudioWorkspaceSnapshot();
       setView("apps");
       setSidebarActiveView("apps");
+      persistWorkspaceNavigation("apps", null, studioProjectId);
     }}
     aria-label="Back to My Apps"
     className="flex shrink-0 items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
@@ -4770,19 +5077,22 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                 </div>
               </>
             )}
-            {view === "dashboard" && <DashboardPage userId={session?.user.id ?? null} onNavigate={navigateView} onOpenSignIn={() => setAuthOpen(true)} />}
+            {view === "dashboard" && <DashboardPage userId={session?.user.id ?? null} activeProjectTitle={projectId ? projectTitle : null} onNavigate={navigateView} onOpenSignIn={() => setAuthOpen(true)} />}
 
     
 
-<div className={view === "apps" && !viewedSavedProject ? "flex min-h-0 flex-1 flex-col" : "hidden"}>              <MyAppsPage
+{shouldMountMyAppsPage(view, Boolean(viewedSavedProject)) && (
+  <div className="flex min-h-0 flex-1 flex-col">
+    <MyAppsPage
                 onNavigate={navigateView}
                 onNewProject={() => void newProject()}
 onViewProject={openSavedProject}
                 onOpenSignIn={() => setAuthOpen(true)}
                       
 onOpenProject={openSavedProject}
-                   />
+    />
   </div>
+)}
 {view === "templates" && (
   <TemplatesPage
     onNavigate={navigateView}
@@ -4790,6 +5100,7 @@ onOpenProject={openSavedProject}
       handlePromptChange(templatePrompt);
       setView("studio");
       setSidebarActiveView("studio");
+      persistWorkspaceNavigation("studio");
 
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {

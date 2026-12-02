@@ -1,6 +1,10 @@
 import type { BuildFileProgress } from "@/lib/projects/buildWorkflow";
-import type { Database, Json } from "@/integrations/supabase/types";
+import type { Json } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  asAppigenRuntimeClient,
+  type AppigenRuntimeDatabase,
+} from "@/lib/backend/types";
 import type { ActivityEntry } from "@/lib/appPreferences";
 import { formatFileMarkers, parseFileMarkers } from "@/lib/preview/parseFileMarkers";
 import {
@@ -19,6 +23,8 @@ import {
   reconcileProjectWrite,
   serializeProjectWrite,
 } from "./projectWriteCoordinator";
+
+const appigenSupabase = asAppigenRuntimeClient(supabase);
 
 export interface StoredProject {
   id: string;
@@ -40,13 +46,77 @@ export type ProjectSummary = Pick<
   "id" | "user_id" | "title" | "prompt" | "code" | "thumbnail" | "created_at" | "updated_at" | "deleted_at"
 >;
 
-const toJson = (value: unknown): Json => value as Json;
+export const toJson = (value: unknown): Json => value as Json;
+
+const isChatMessage = (value: unknown): value is ChatMessage => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const message = value as Record<string, unknown>;
+  return (
+    (message.role === "user" || message.role === "assistant") &&
+    typeof message.content === "string" &&
+    typeof message.timestamp === "number" &&
+    Number.isFinite(message.timestamp)
+  );
+};
+
+const normalizeChatMessages = (value: unknown): ChatMessage[] =>
+  Array.isArray(value) ? value.filter(isChatMessage) : [];
+
+export class ActiveBuildConflictError extends Error {
+  constructor() {
+    super(
+      "A different build is already active for this account. Wait for it to finish before starting another.",
+    );
+    this.name = "ActiveBuildConflictError";
+  }
+}
+
+const isSameBuildSubmission = (
+  activeJob: DurableBuildJob,
+  input: { projectId: string; requestPayload: Record<string, unknown> },
+) => {
+  if (activeJob.project_id !== input.projectId) return false;
+  const activePayload = activeJob.request_payload;
+  if (
+    typeof activePayload !== "object" ||
+    activePayload === null ||
+    Array.isArray(activePayload)
+  ) {
+    return false;
+  }
+  const active = activePayload as Record<string, unknown>;
+  const identityFields = [
+    "prompt",
+    "code",
+    "existingProject",
+    "provider",
+    "model",
+    "intent",
+    "system",
+    "projectUnderstanding",
+    "projectMemory",
+    "changeSummary",
+    "responseLanguage",
+    "followUp",
+    "temperature",
+    "topP",
+  ] as const;
+  return identityFields.every((field) =>
+    Object.is(active[field], input.requestPayload[field]),
+  ) &&
+    ["conversation", "safety"].every((field) =>
+      JSON.stringify(active[field]) === JSON.stringify(input.requestPayload[field]),
+    );
+};
+
 export const enqueueBuildJob = async (input: {
   userId: string;
   projectId: string;
   requestPayload: Record<string, unknown>;
 }) => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
     .from("build_jobs")
     .insert({
       user_id: input.userId,
@@ -56,15 +126,22 @@ export const enqueueBuildJob = async (input: {
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) {
+    if (error.code !== "23505") throw error;
+    const activeJob = await loadLatestActiveBuildJob(input.userId);
+    if (activeJob && isSameBuildSubmission(activeJob, input)) return activeJob;
+    if (activeJob) throw new ActiveBuildConflictError();
+    throw error;
+  }
   return data;
 };
-export type DurableBuildJob = Database["public"]["Tables"]["build_jobs"]["Row"];
+export type DurableBuildJob =
+  AppigenRuntimeDatabase["public"]["Tables"]["build_jobs"]["Row"];
 
 let durableBuildJobChannelCounter = 0;
 let studioSessionChannelCounter = 0;
 export const loadLatestBuildJob = async (projectId: string, userId: string) => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
     .from("build_jobs")
     .select("*")
     .eq("project_id", projectId)
@@ -78,7 +155,7 @@ export const loadLatestBuildJob = async (projectId: string, userId: string) => {
 };
 
 export const loadLatestActiveBuildJob = async (userId: string) => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
     .from("build_jobs")
     .select("*")
     .eq("user_id", userId)
@@ -91,7 +168,7 @@ export const loadLatestActiveBuildJob = async (userId: string) => {
   return data;
 };
 export const pauseBuildJob = async (jobId: string, userId: string) => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
     .from("build_jobs")
     .update({
       status: "paused",
@@ -109,7 +186,7 @@ export const pauseBuildJob = async (jobId: string, userId: string) => {
 };
 
 export const resumeBuildJob = async (jobId: string, userId: string) => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
     .from("build_jobs")
     .update({
       status: "queued",
@@ -138,7 +215,7 @@ export const saveBuildCheckpoint = async (
     currentStage: string;
   },
 ) => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
     .from("build_jobs")
     .update({
       working_code: checkpoint.workingCode,
@@ -159,7 +236,7 @@ export const saveBuildCheckpoint = async (
   }
 };
 export const loadLatestAccountBuildJob = async (userId: string) => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
     .from("build_jobs")
     .select("*")
     .eq("user_id", userId)
@@ -716,7 +793,7 @@ export const persistProject = async (input: {
 };
 
 export const persistActivity = async (userId: string, entry: ActivityEntry): Promise<void> => {
-  const { error } = await supabase.from("user_activity").insert({
+  const { error } = await appigenSupabase.from("user_activity").insert({
     id: entry.id,
     user_id: userId,
     kind: entry.kind,
@@ -730,7 +807,7 @@ export const persistActivity = async (userId: string, entry: ActivityEntry): Pro
 };
 
 export const loadProjectActivity = async (userId: string): Promise<ActivityEntry[]> => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
     .from("user_activity")
     .select("id, kind, title, detail, created_at, duration_ms, prompt_characters")
     .eq("user_id", userId)
@@ -838,10 +915,85 @@ export interface StudioSession {
   updated_at: string;
 }
 
-export const loadStudioSession = async (
+export class StudioSessionConflictError extends Error {
+  constructor() {
+    super(
+      "Studio was updated in another session. Your local messages are preserved; reload or retry after reviewing the latest workspace.",
+    );
+    this.name = "StudioSessionConflictError";
+  }
+}
+
+const studioSessionSnapshots = new Map<string, StudioSession>();
+
+const normalizeStudioSession = (
+  session: AppigenRuntimeDatabase["public"]["Tables"]["studio_sessions"]["Row"],
+): StudioSession => ({
+  ...session,
+  messages: normalizeChatMessages(session.messages),
+});
+
+export const acceptRemoteStudioSession = (
+  userId: string,
+  session: StudioSession,
+): StudioSession | null => {
+  const current = studioSessionSnapshots.get(userId);
+  const currentAt = current ? Date.parse(current.updated_at) : Number.NEGATIVE_INFINITY;
+  const incomingAt = Date.parse(session.updated_at);
+  if (
+    session.user_id === userId &&
+    (!current ||
+      (Number.isFinite(incomingAt) &&
+        (!Number.isFinite(currentAt) || incomingAt >= currentAt)))
+  ) {
+    studioSessionSnapshots.set(userId, {
+      ...session,
+      messages: [...session.messages],
+    });
+  }
+  return studioSessionSnapshots.get(userId) ?? null;
+};
+
+export const isNewerStudioSession = (
+  userId: string,
+  session: StudioSession,
+): boolean => {
+  const saved = studioSessionSnapshots.get(userId);
+  if (!saved) return true;
+  const savedAt = Date.parse(saved.updated_at);
+  const remoteAt = Date.parse(session.updated_at);
+  return Number.isFinite(remoteAt) && (!Number.isFinite(savedAt) || remoteAt > savedAt);
+};
+
+const reconcileStudioSession = (
+  base: StudioSession,
+  current: StudioSession,
+  incoming: StudioSession,
+): StudioSession => {
+  const reconcileField = <T>(baseline: T, remote: T, local: T): T => {
+    if (Object.is(remote, local) || Object.is(local, baseline)) return remote;
+    if (Object.is(remote, baseline)) return local;
+    throw new StudioSessionConflictError();
+  };
+
+  return {
+    ...current,
+    project_id: reconcileField(base.project_id, current.project_id, incoming.project_id),
+    title: reconcileField(base.title, current.title, incoming.title),
+    prompt: reconcileField(base.prompt, current.prompt, incoming.prompt),
+    active_build_job_id: reconcileField(
+      base.active_build_job_id,
+      current.active_build_job_id,
+      incoming.active_build_job_id,
+    ),
+    messages: mergeProjectMessages(current.messages, incoming.messages),
+  };
+};
+
+const fetchStudioSession = async (
   userId: string,
 ): Promise<StudioSession | null> => {
-  const { data, error } = await supabase
+  const { data, error } = await appigenSupabase
    .from("studio_sessions")
     .select("*")
     .eq("user_id", userId)
@@ -849,11 +1001,17 @@ export const loadStudioSession = async (
 
   if (error) throw error;
   if (!data) return null;
+  return normalizeStudioSession(data);
+};
 
-  return {
-    ...data,
-    messages: Array.isArray(data.messages) ? data.messages : [],
-  } as StudioSession;
+export const loadStudioSession = async (
+  userId: string,
+): Promise<StudioSession | null> => {
+  const session = await fetchStudioSession(userId);
+  if (session) {
+  acceptRemoteStudioSession(userId, session);
+  }
+  return session;
 };
 
 export const saveStudioSession = async (input: {
@@ -863,26 +1021,85 @@ export const saveStudioSession = async (input: {
   prompt: string;
   messages: ChatMessage[];
   activeBuildJobId?: string | null;
-}): Promise<void> => {
-  const { error } = await supabase
-.from("studio_sessions")
-    .upsert(
-      {
-        user_id: input.userId,
-        project_id: input.projectId,
-        title: input.title,
-        prompt: input.prompt,
-        messages: toJson(input.messages),
-       ...(Object.prototype.hasOwnProperty.call(input, "activeBuildJobId")
-  ? { active_build_job_id: input.activeBuildJobId }
-  : {}),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    );
+}): Promise<StudioSession> =>
+ serializeProjectWrite(`studio-session:${input.userId}`, async () => {
+   const base = studioSessionSnapshots.get(input.userId);
+   const desired: StudioSession = {
+     user_id: input.userId,
+     project_id: input.projectId,
+     title: input.title,
+     prompt: input.prompt,
+     messages: input.messages,
+     active_build_job_id: Object.prototype.hasOwnProperty.call(
+       input,
+       "activeBuildJobId",
+     )
+       ? input.activeBuildJobId ?? null
+       : base?.active_build_job_id ?? null,
+     updated_at: base?.updated_at ?? new Date().toISOString(),
+   };
 
-  if (error) throw error;
-};
+   if (!base) {
+     const { data, error } = await appigenSupabase
+       .from("studio_sessions")
+       .insert({ ...desired, messages: toJson(desired.messages) })
+       .select("*")
+       .single();
+     if (error) {
+       if (error.code === "23505") throw new StudioSessionConflictError();
+       throw error;
+     }
+     const saved = normalizeStudioSession(data);
+     acceptRemoteStudioSession(input.userId, saved);
+     return saved;
+   }
+
+   let current = base;
+   let next = desired;
+   for (let attempt = 0; attempt < 2; attempt += 1) {
+     const currentTime = Date.parse(current.updated_at);
+     const updatedAt = new Date(
+       Number.isFinite(currentTime)
+         ? Math.max(Date.now(), currentTime + 1)
+         : Date.now(),
+     ).toISOString();
+     const { data, error } = await appigenSupabase
+       .from("studio_sessions")
+       .update({
+         project_id: next.project_id,
+         title: next.title,
+         prompt: next.prompt,
+         messages: toJson(next.messages),
+         active_build_job_id: next.active_build_job_id,
+         updated_at: updatedAt,
+       })
+       .eq("user_id", input.userId)
+       .eq("updated_at", current.updated_at)
+       .select("*")
+       .maybeSingle();
+     if (error) throw error;
+     if (data) {
+       const saved = normalizeStudioSession(data);
+       acceptRemoteStudioSession(input.userId, saved);
+       return saved;
+     }
+
+     const latestResult = await appigenSupabase
+       .from("studio_sessions")
+       .select("*")
+       .eq("user_id", input.userId)
+       .maybeSingle();
+     if (latestResult.error) throw latestResult.error;
+     if (!latestResult.data || attempt === 1) {
+       throw new StudioSessionConflictError();
+     }
+     const latest = normalizeStudioSession(latestResult.data);
+     next = reconcileStudioSession(base, latest, desired);
+     current = latest;
+   }
+
+   throw new StudioSessionConflictError();
+ });
 
 export const subscribeToStudioSession = (
   userId: string,
@@ -905,7 +1122,16 @@ export const subscribeToStudioSession = (
         }
       },
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status !== "SUBSCRIBED") return;
+      void fetchStudioSession(userId)
+        .then((session) => {
+          if (session) onChange(session);
+        })
+        .catch((error) => {
+          console.error("Could not refresh Studio session after reconnect", error);
+        });
+    });
 
   return () => {
     void supabase.removeChannel(channel);

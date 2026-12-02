@@ -59,6 +59,14 @@ const VERSION_KEY = "appigen.project-versions.v1";
 const CHAT_KEY = "appigen.project-chats.v1";
 const MEMORY_KEY = "appigen.project-memory.v1";
 const CHANGES_KEY = "appigen.project-changes.v1";
+const WORKSPACE_NAVIGATION_KEY = "appigen.workspace-navigation.v1";
+
+export type WorkspaceNavigation = {
+  userId: string;
+  page: "studio" | "apps";
+  selectedProjectId: string | null;
+  studioProjectId: string | null;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -204,5 +212,28 @@ export function clearProjectChangeRecords(projectKey: string) {
     localStorage.setItem(CHANGES_KEY, JSON.stringify(all));
   } catch {
     // Ignore unavailable browser storage.
+  }
+}
+
+export function readWorkspaceNavigation(userId: string): WorkspaceNavigation | null {
+  const value = readJson<unknown>(WORKSPACE_NAVIGATION_KEY, null);
+  if (
+    !isRecord(value) ||
+    value.userId !== userId ||
+    (value.page !== "studio" && value.page !== "apps") ||
+    (value.selectedProjectId !== null && typeof value.selectedProjectId !== "string") ||
+    (value.studioProjectId !== null && typeof value.studioProjectId !== "string")
+  ) {
+    return null;
+  }
+
+  return value as WorkspaceNavigation;
+}
+
+export function writeWorkspaceNavigation(navigation: WorkspaceNavigation) {
+  try {
+    localStorage.setItem(WORKSPACE_NAVIGATION_KEY, JSON.stringify(navigation));
+  } catch {
+    // Navigation recovery is best-effort when browser storage is unavailable.
   }
 }

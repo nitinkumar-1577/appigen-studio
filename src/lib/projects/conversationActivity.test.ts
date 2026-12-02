@@ -74,7 +74,7 @@ describe("conversation activity helpers", () => {
   });
 
   it("calculates activity duration without returning negative values", () => {
-    const activity = {
+    const activity: BuildActivity = {
       startedAt: 1000,
       files: [],
       timeline: [],
@@ -84,7 +84,7 @@ describe("conversation activity helpers", () => {
       status: "running",
       title: "Build",
       stage: "Planning",
-    } satisfies BuildActivity;
+    };
 
     expect(activityDurationMs(activity, 4500)).toBe(3500);
     expect(activityDurationMs({ ...activity, endedAt: 500 }, 4500)).toBe(0);
@@ -106,7 +106,7 @@ describe("conversation activity helpers", () => {
   });
 
   it("summarizes completed, failed, pending, and total files", () => {
-    const activity = {
+    const activity: BuildActivity = {
       id: "activity-test",
       status: "running",
       title: "Build",
@@ -121,7 +121,7 @@ describe("conversation activity helpers", () => {
         { path: "src/styles.css", purpose: "Styles", status: "failed" },
         { path: "src/utils.ts", purpose: "Utils", status: "queued" },
       ],
-    } satisfies BuildActivity;
+    };
 
     expect(summarizeActivityFiles(activity)).toEqual({
       completed: 2,
@@ -132,7 +132,7 @@ describe("conversation activity helpers", () => {
   });
 
   it("finalizes an activity without mutating the original", () => {
-    const activity = {
+    const activity: BuildActivity = {
       id: "activity-test",
       status: "running",
       title: "Build",
@@ -142,7 +142,7 @@ describe("conversation activity helpers", () => {
       startedAt: 1000,
       validation: [],
       errors: [],
-    } satisfies BuildActivity;
+    };
 
     const finalized = finalizeActivity(activity, {
       status: "success",

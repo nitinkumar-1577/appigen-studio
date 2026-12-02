@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";import type { Session, User as SupaUser } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { toast } from "@/hooks/use-toast";
 import {
   applyAppPreferences,
   readAppPreferences,
@@ -8,6 +9,7 @@ import {
   saveGenerationSettings,
 } from "@/lib/appPreferences";
 import {
+  acceptRemoteAccountSettings,
   loadAccountSettings,
   saveAccountSettings,
   subscribeToAccountSettings,
@@ -127,10 +129,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
     const applyRemoteSettings = (remote: Awaited<ReturnType<typeof loadAccountSettings>>) => {
       if (!active || !remote) return;
+      if (remote.user_id !== userId) return;
 
       const remoteVersion = Date.parse(remote.updated_at) || 0;
       if (remoteVersion < latestUpdate) return;
       latestUpdate = remoteVersion;
+      acceptRemoteAccountSettings(remote);
 settingsSyncReadyUserId.current = userId;
       saveAppPreferences(remote.app_preferences);
       saveGenerationSettings(remote.generation_settings);
@@ -173,6 +177,14 @@ settingsSyncReadyUserId.current = userId;
 
     void startSync().catch((error) => {
       console.error("Account settings sync failed:", error);
+      if (active) {
+        toast({
+          title: "Account settings could not be synced",
+          description:
+            error instanceof Error ? error.message : "Reconnect and try again.",
+          variant: "destructive",
+        });
+      }
     });
 
     return () => {
@@ -198,6 +210,12 @@ settingsSyncReadyUserId.current = userId;
       accent_color: nextAccent,
     }).catch((error) => {
       console.error("Could not sync accent preference:", error);
+      toast({
+        title: "Accent preference could not be synced",
+        description:
+          error instanceof Error ? error.message : "Reconnect and try again.",
+        variant: "destructive",
+      });
     });
   }, [session?.user?.id]);
   // Auth listener BEFORE getSession

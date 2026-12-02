@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, requiresClarification, resolveProjectTitle, resolveSplitDrop, shouldAutoHideSidebar, shouldShowSavedProjectBackButton } from "./Index";
 import { hasGeneratedAppSource, hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
+import { getWorkspaceCreateId, resolveStoredSplitRatio, shouldMountMyAppsPage, shouldRestoreActiveBuild } from "@/lib/projects/workspaceNavigation";
 import { shouldAppendPromptToActiveBuild } from "@/lib/projects/buildWorkflow";
 
 describe("Index startup state", () => {
@@ -100,14 +101,21 @@ describe("AI project title", () => {
 });
 
 describe("studio split divider", () => {
+  it("defaults new layouts to a 40/60 chat and preview split without overriding saved ratios", () => {
+    expect(resolveStoredSplitRatio(null)).toBe(40);
+    expect(resolveStoredSplitRatio("35")).toBe(35);
+    expect(resolveStoredSplitRatio("invalid")).toBe(40);
+  });
+
   it("keeps a draggable divider between chat and preview panels", async () => {
     const { render, screen } = await import("@testing-library/react");
     const { ResizableHandle, ResizablePanel, ResizablePanelGroup } = await import("@/components/ui/resizable");
+    const chatSize = resolveStoredSplitRatio(null);
     render(
       <ResizablePanelGroup direction="horizontal" autoSaveId="appigen-studio-split">
-        <ResizablePanel defaultSize={30} minSize={22} maxSize={40}><div>Chat</div></ResizablePanel>
+        <ResizablePanel defaultSize={chatSize} minSize={20} maxSize={45}><div>Chat</div></ResizablePanel>
         <ResizableHandle withHandle />
-        <ResizablePanel defaultSize={70} minSize={50}><div>Preview</div></ResizablePanel>
+        <ResizablePanel defaultSize={100 - chatSize} minSize={55}><div>Preview</div></ResizablePanel>
       </ResizablePanelGroup>,
     );
     expect(screen.getByText("Chat")).toBeInTheDocument();
@@ -154,6 +162,23 @@ describe("saved project navigation", () => {
     expect(shouldShowSavedProjectBackButton("studio", true)).toBe(false);
     expect(shouldShowSavedProjectBackButton("apps", false)).toBe(false);
   });
+
+  it("mounts My Apps only when the My Apps list is the active workspace", () => {
+    expect(shouldMountMyAppsPage("apps", false)).toBe(true);
+    expect(shouldMountMyAppsPage("apps", true)).toBe(false);
+    expect(shouldMountMyAppsPage("studio", false)).toBe(false);
+  });
+});
+
+describe("workspace save identity", () => {
+  it("reuses one create id for concurrent snapshots of the same unsaved workspace", () => {
+    const ids = new Map<string, string>();
+    const createId = () => "project-a";
+
+    expect(getWorkspaceCreateId(ids, "workspace-a", createId)).toBe("project-a");
+    expect(getWorkspaceCreateId(ids, "workspace-a", () => "duplicate-project")).toBe("project-a");
+    expect(getWorkspaceCreateId(ids, "workspace-b", () => "project-b")).toBe("project-b");
+  });
 });
 
 describe("active build prompt routing", () => {
@@ -162,6 +187,27 @@ describe("active build prompt routing", () => {
     expect(shouldAppendPromptToActiveBuild(false, null, "project-a")).toBe(false);
     expect(shouldAppendPromptToActiveBuild(false, "project-a", "project-b")).toBe(false);
     expect(shouldAppendPromptToActiveBuild(true, "project-a", "project-a")).toBe(false);
+  });
+
+  it("restores only the account's active job when the current project context differs", () => {
+    const job = {
+      id: "job-a",
+      user_id: "user-a",
+      project_id: "project-a",
+      status: "running",
+    } as const;
+    const context = {
+      userId: "user-a",
+      activeJobId: "job-a",
+      currentProjectId: null,
+      isSavedProjectOpen: false,
+    };
+
+    expect(shouldRestoreActiveBuild(job, context)).toBe(true);
+    expect(shouldRestoreActiveBuild(job, { ...context, activeJobId: "job-b" })).toBe(false);
+    expect(shouldRestoreActiveBuild(job, { ...context, currentProjectId: "project-a" })).toBe(false);
+    expect(shouldRestoreActiveBuild(job, { ...context, isSavedProjectOpen: true })).toBe(false);
+    expect(shouldRestoreActiveBuild(job, { ...context, userId: "user-b" })).toBe(false);
   });
 });
 

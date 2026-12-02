@@ -4,6 +4,38 @@ import { impactedFiles, rankFilesForIntent, understandProject, type ProjectUnder
 export type BuildFileStatus = "queued" | "generating" | "completed" | "validating" | "failed" | "retrying";
 export interface BuildFileProgress { path: string; purpose: string; status: BuildFileStatus; error?: string }
 
+export function normalizeBuildFileProgress(value: unknown): BuildFileProgress[] {
+  if (!Array.isArray(value)) return [];
+  const validStatuses: BuildFileStatus[] = [
+    "queued",
+    "generating",
+    "completed",
+    "validating",
+    "failed",
+    "retrying",
+  ];
+  return value.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      return [];
+    }
+    const file = entry as Record<string, unknown>;
+    if (
+      typeof file.path !== "string" ||
+      typeof file.purpose !== "string" ||
+      typeof file.status !== "string" ||
+      !validStatuses.includes(file.status as BuildFileStatus)
+    ) {
+      return [];
+    }
+    return [{
+      path: file.path,
+      purpose: file.purpose,
+      status: file.status as BuildFileStatus,
+      ...(typeof file.error === "string" ? { error: file.error } : {}),
+    }];
+  });
+}
+
 export const shouldAppendPromptToActiveBuild = (
   questionMode: boolean,
   currentProjectId: string | null,

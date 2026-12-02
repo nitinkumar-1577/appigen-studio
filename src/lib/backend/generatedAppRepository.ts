@@ -198,12 +198,12 @@ export async function listDeployments(generatedAppId: string, ownerId: string): 
   });
 }
 
-export async function createDeploymentRecord(input: Omit<DeploymentRecord, "id" | "createdAt"> & { metadata?: Record<string, unknown> }): Promise<DeploymentRecord> {
-  const { data, error } = await supabase
+export async function createDeploymentRecord(input: Omit<DeploymentRecord, "id" | "createdAt"> & { ownerId: string; metadata?: Record<string, unknown> }): Promise<DeploymentRecord> {
+  const { data, error } = await appigenSupabase
     .from("generated_app_deployments")
     .insert({
       generated_app_id: input.generatedAppId,
-      owner_id: (input as { ownerId?: string }).ownerId,
+      owner_id: input.ownerId,
       provider: input.provider,
       status: input.status,
       repo_full_name: input.repoFullName ?? null,
@@ -216,17 +216,16 @@ export async function createDeploymentRecord(input: Omit<DeploymentRecord, "id" 
     .select("id,generated_app_id,provider,status,repo_full_name,deployment_url,provider_deployment_id,logs,error,created_at")
     .single();
   if (error) throw error;
-  const r = data as Record<string, unknown>;
   return {
-    id: String(r.id),
-    generatedAppId: String(r.generated_app_id),
-    provider: (r.provider as "vercel" | "github") || "vercel",
-    status: String(r.status || "pending"),
-    repoFullName: (r.repo_full_name as string | null) ?? null,
-    deploymentUrl: (r.deployment_url as string | null) ?? null,
-    providerDeploymentId: (r.provider_deployment_id as string | null) ?? null,
-    logs: (r.logs as string | null) ?? null,
-    error: (r.error as string | null) ?? null,
-    createdAt: String(r.created_at),
+    id: data.id,
+    generatedAppId: data.generated_app_id,
+    provider: (data.provider as "vercel" | "github") || "vercel",
+    status: data.status || "pending",
+    repoFullName: data.repo_full_name,
+    deploymentUrl: data.deployment_url,
+    providerDeploymentId: data.provider_deployment_id,
+    logs: data.logs,
+    error: data.error,
+    createdAt: data.created_at,
   };
 }
