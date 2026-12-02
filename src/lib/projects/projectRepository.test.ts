@@ -409,6 +409,41 @@ describe("project repository account ownership", () => {
     expect(loaded.code).toContain("// FILE: src/components/Layout.tsx");
   });
 
+  it("uses the saved generated files when the code column contains a placeholder scaffold", async () => {
+    const stored = {
+      ...project,
+      code: `// FILE: src/App.tsx\nexport default function App() { return <main>Describe an app and build it to see your preview here.</main>; }`,
+      files: {
+        "src/App.tsx": "export default function App() { return <main>Bookstore home</main>; }",
+        "src/styles.css": "main { color: navy; }",
+      },
+    };
+    const query = createQuery({ data: stored, error: null });
+    mocks.from.mockReturnValue(query);
+
+    const loaded = await loadProject("project-a", "user-a");
+
+    expect(loaded.code).toContain("Bookstore home");
+    expect(loaded.code).toContain("// FILE: src/styles.css");
+    expect(loaded.code).not.toContain("Describe an app and build it to see your preview here");
+  });
+
+  it("does not replace valid generated code with a placeholder file map", async () => {
+    const stored = {
+      ...project,
+      code: "export default function App() { return <main>Bookstore home</main>; }",
+      files: {
+        "src/App.tsx": "export default function App() { return <main>Describe an app and build it to see your preview here.</main>; }",
+      },
+    };
+    const query = createQuery({ data: stored, error: null });
+    mocks.from.mockReturnValue(query);
+
+    const loaded = await loadProject("project-a", "user-a");
+
+    expect(loaded.code).toContain("Bookstore home");
+  });
+
   it("rejects opening a project outside the active account scope", async () => {
     const query = createQuery({ data: null, error: new Error("Project not found") });
     mocks.from.mockReturnValue(query);

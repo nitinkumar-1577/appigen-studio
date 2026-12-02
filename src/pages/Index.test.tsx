@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createInitialStudioState, getValidationSummary, removePromptConversationBlocks, requiresClarification, resolveProjectTitle, resolveSplitDrop, shouldAutoHideSidebar, shouldShowSavedProjectBackButton } from "./Index";
-import { hasGeneratedAppSource, hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
+import { hasGeneratedAppSource, hasMeaningfulStudioWork, initialMobileTabForSavedProject, resolveWorkspacePreviewState } from "@/lib/projects/workspaceState";
 import { getWorkspaceCreateId, resolveStoredSplitRatio, shouldMountMyAppsPage, shouldRestoreActiveBuild } from "@/lib/projects/workspaceNavigation";
 import { shouldAppendPromptToActiveBuild } from "@/lib/projects/buildWorkflow";
 
@@ -59,6 +59,55 @@ describe("Index startup state", () => {
       return <main><p>Describe an app and build it to see your preview here.</p></main>;
     }`)).toBe(false);
     expect(hasGeneratedAppSource("export default function App() { return <main>Generated app</main>; }")).toBe(true);
+  });
+});
+
+describe("saved project preview restoration", () => {
+  const bookstoreCode = "// FILE: src/App.tsx\nexport default function App() { return <main>Bookstore</main>; }";
+  const anotherProjectCode = "// FILE: src/App.tsx\nexport default function App() { return <main>Travel planner</main>; }";
+
+  it("opens a saved project's generated preview without an active build", () => {
+    expect(resolveWorkspacePreviewState({ code: bookstoreCode, isGenerating: false })).toMatchObject({
+      showPreview: true,
+      previewCode: bookstoreCode,
+    });
+    expect(initialMobileTabForSavedProject(bookstoreCode, false)).toBe("preview");
+  });
+
+  it("keeps preview/progress visible for a saved project with an active build", () => {
+    expect(resolveWorkspacePreviewState({ code: bookstoreCode, isGenerating: true }).showPreview).toBe(true);
+    expect(initialMobileTabForSavedProject(bookstoreCode, true)).toBe("preview");
+  });
+
+  it("keeps the preview hidden for empty and default starter projects", () => {
+    const empty = resolveWorkspacePreviewState({ code: null, isGenerating: false });
+    const starterCode = `export default function App() {
+      return <main><p>Describe an app and build it to see your preview here.</p></main>;
+    }`;
+
+    expect(empty.showPreview).toBe(false);
+    expect(initialMobileTabForSavedProject(null, false)).toBe("chat");
+    expect(resolveWorkspacePreviewState({ code: starterCode, isGenerating: false }).showPreview).toBe(false);
+    expect(initialMobileTabForSavedProject(starterCode, false)).toBe("chat");
+  });
+
+  it("hides the previous project's preview during a switch and then uses only the newly selected code", () => {
+    const duringSwitch = resolveWorkspacePreviewState({
+      code: bookstoreCode,
+      isGenerating: false,
+      openingSavedProjectId: "project-travel",
+    });
+    const afterSwitch = resolveWorkspacePreviewState({ code: anotherProjectCode, isGenerating: false });
+
+    expect(duringSwitch.showPreview).toBe(false);
+    expect(duringSwitch.previewCode).toBeNull();
+    expect(afterSwitch.showPreview).toBe(true);
+    expect(afterSwitch.previewCode).toBe(anotherProjectCode);
+    expect(afterSwitch.previewCode).not.toContain("Bookstore");
+  });
+
+  it("automatically selects Preview on mobile for generated saved projects", () => {
+    expect(initialMobileTabForSavedProject(bookstoreCode, false)).toBe("preview");
   });
 });
 

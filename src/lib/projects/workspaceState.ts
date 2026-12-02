@@ -19,6 +19,24 @@ export const hasGeneratedAppSource = (code: string | null | undefined) => {
   return !isDefaultStarter && !isBuildPlaceholder;
 };
 
+export const resolveWorkspacePreviewState = (input: {
+  code: string | null | undefined;
+  isGenerating: boolean;
+  openingSavedProjectId?: string | null;
+}) => {
+  const switchingSavedProject = Boolean(input.openingSavedProjectId);
+  const previewCode = switchingSavedProject ? null : (input.code ?? null);
+  const hasPreviewSource = hasGeneratedAppSource(previewCode);
+  return {
+    switchingSavedProject,
+    previewCode,
+    showPreview: !switchingSavedProject && (hasPreviewSource || input.isGenerating),
+  };
+};
+
+export const initialMobileTabForSavedProject = (code: string | null | undefined, hasActiveBuild: boolean) =>
+  hasGeneratedAppSource(code) || hasActiveBuild ? "preview" as const : "chat" as const;
+
 export const hasMeaningfulStudioWork = (workspace: {
   prompt: string;
   code: string | null;

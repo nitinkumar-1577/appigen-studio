@@ -19,6 +19,7 @@ import {
   type LocalProjectVersion,
 } from "./projectStorage";
 import { normalizeProjectMemory, type ProjectMemory } from "./projectMemory";
+import { hasGeneratedAppSource } from "./workspaceState";
 import {
   mergeProjectMessages,
   ProjectRevisionConflictError,
@@ -359,11 +360,18 @@ export const loadProject = async (projectId: string, userId: string): Promise<St
   const fileMap = typeof data.files === "object" && data.files !== null && !Array.isArray(data.files)
     ? Object.fromEntries(Object.entries(data.files).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
     : {};
-  const parsedCode = parseFileMarkers(data.code);
-  const files = Object.keys(fileMap).length ? fileMap : parsedCode?.files ?? extractProjectFiles(data.code);
+  const storedCode = typeof data.code === "string" ? data.code : "";
+  const parsedCode = parseFileMarkers(storedCode);
+  const fileMapCode = Object.keys(fileMap).length ? formatFileMarkers(fileMap) : null;
+  const fileMapContainsApp = hasGeneratedAppSource(fileMapCode);
+  const useStoredFiles = Boolean(fileMapCode && fileMapContainsApp && (
+    !hasGeneratedAppSource(storedCode) || !parsedCode
+  ));
+  const code = useStoredFiles ? fileMapCode! : storedCode;
+  const files = Object.keys(fileMap).length ? fileMap : parseFileMarkers(code)?.files ?? extractProjectFiles(code);
   return {
     ...data,
-    code: Object.keys(fileMap).length && !parsedCode ? formatFileMarkers(fileMap) : data.code,
+    code,
     files,
     project_memory: toJson(
       normalizeProjectMemory(data.project_memory, data.id, data.id),

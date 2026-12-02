@@ -49,7 +49,7 @@ import {
   type BuildActivityEvent,
 } from "@/lib/projects/conversationActivity";
 import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, emptyQualityState, finalizeRepairAttempt, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, type CheckStatus, type QualityState, type RepairAttempt, type RuntimeIssue } from "@/lib/projects/qualityEngine";
-import { hasGeneratedAppSource, hasMeaningfulStudioWork } from "@/lib/projects/workspaceState";
+import { hasGeneratedAppSource, hasMeaningfulStudioWork, initialMobileTabForSavedProject, resolveWorkspacePreviewState } from "@/lib/projects/workspaceState";
 import { DEFAULT_SPLIT_RATIO, getWorkspaceCreateId, resolveStoredSplitRatio, shouldMountMyAppsPage, shouldRestoreActiveBuild } from "@/lib/projects/workspaceNavigation";
 import { mergeProjectMessages } from "@/lib/projects/projectWriteCoordinator";
 
@@ -175,6 +175,7 @@ const Index = () => {
     versions: LocalProjectVersion[];
     activeJob: DurableBuildJob | null;
   } | null>(null);
+  const [openingSavedProjectId, setOpeningSavedProjectId] = useState<string | null>(null);
   const [sidebarActiveView, setSidebarActiveView] = useState<ViewKey>("studio");
   const [authOpen, setAuthOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -325,7 +326,13 @@ const [activityExplanation, setActivityExplanation] = useState<string | undefine
 const buildFilesRef = useRef<BuildFileProgress[]>([]);
 const buildTimelineRef = useRef<string[]>([]);
 const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-const hasGeneratedAppCode = hasGeneratedAppSource(lastCode);const showPreview = hasGeneratedAppCode || isGeneratingApp;
+const savedProjectPreviewState = resolveWorkspacePreviewState({
+  code: lastCode,
+  isGenerating: isGeneratingApp,
+  openingSavedProjectId,
+});
+const hasGeneratedAppCode = hasGeneratedAppSource(lastCode);
+const showPreview = savedProjectPreviewState.showPreview;
 const hasAppWorkspace = hasGeneratedAppCode || isGeneratingApp;
 
 const hasStartedProject =
@@ -664,7 +671,7 @@ const activateSavedProject = useCallback((
   };
   setViewedSavedProject({ project, versions: projectVersions, activeJob });
   setMobileStudioTab(
-    activeJob || hasGeneratedAppSource(project.code) ? "preview" : "chat",
+    initialMobileTabForSavedProject(project.code, Boolean(activeJob)),
   );
   setView("apps");
   setSidebarActiveView("apps");
@@ -878,6 +885,7 @@ if (existingDraft?.ownerId || existingDraft?.buildRecovery) return;
     pendingSavedProjectRef.current = null;
     studioWorkspaceSnapshotRef.current = null;
     activeBuildJobIdRef.current = null;
+    setOpeningSavedProjectId(null);
     setViewedSavedProject(null);
     if (!user || !session?.user.id) {
       if (previousUserRef.current) {
@@ -2578,9 +2586,7 @@ if (
       setSidebarOverlayOpen(false);
       setMobileSidebarOpen(false);
       setMobileStudioTab(
-        selectedActiveJob || hasGeneratedAppSource(selectedProject.code)
-          ? "preview"
-          : "chat"
+        initialMobileTabForSavedProject(selectedProject.code, Boolean(selectedActiveJob))
       );
 
       setPrompt(trimmed);
@@ -4354,6 +4360,7 @@ if (latestJob) {
       requestSequenceRef.current += 1;
       projectSelectionRequestRef.current += 1;
       pendingSavedProjectRef.current = null;
+      setOpeningSavedProjectId(null);
       deferredSelectedProjectBuildRef.current = false;
       pendingBuildPromptRef.current = null;
       studioWorkspaceSnapshotRef.current = null;
@@ -4734,6 +4741,7 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
 
   const navigationRequest = ++viewNavigationRequestRef.current;
   const requestId = ++projectSelectionRequestRef.current;
+  setOpeningSavedProjectId(selected.id);
   const request = (async () => {
     try {
       const userId = session.user.id;
@@ -4833,6 +4841,10 @@ const openSavedProject = (selected: { id: string }): Promise<void> => {
             : "Please retry after checking your connection.",
         variant: "destructive",
       });
+    } finally {
+      if (requestId === projectSelectionRequestRef.current) {
+        setOpeningSavedProjectId(null);
+      }
     }
   })();
   openProjectRequests.set(requestKey, request);
@@ -5065,9 +5077,10 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                         <ResizablePanel id="studio-preview" order={2} defaultSize={100 - splitRatio} minSize={0} collapsedSize={0} collapsible className="min-w-0">
                           <section className="flex h-full min-h-0 min-w-0 flex-1">
                             <PreviewPanel
+                              key={projectId ?? "studio"}
                               isBuilding={isBuilding}
                               doc={doc}
-                              code={lastCode}
+                              code={savedProjectPreviewState.previewCode}
                               workingCode={workingCode}
                               baseCode={changeBaseCode}
                               versions={versions}
@@ -5149,9 +5162,10 @@ className="flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-pri
                         </section>
                         <section className={cn("min-h-0 min-w-0 flex-1", mobileStudioTab === "preview" ? "flex" : "hidden")}>
                           <PreviewPanel
+                            key={projectId ?? "studio"}
                             isBuilding={isBuilding}
                             doc={doc}
-                            code={lastCode}
+                            code={savedProjectPreviewState.previewCode}
                             workingCode={workingCode}
                             baseCode={changeBaseCode}
                             versions={versions}
