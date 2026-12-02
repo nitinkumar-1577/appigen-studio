@@ -1,11 +1,12 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { queryTrace, fixtures, rpc, semanticSearch } = vi.hoisted(() => ({
+const { queryTrace, fixtures, rpc, semanticSearch, indexPending } = vi.hoisted(() => ({
   queryTrace: [] as Array<{ table: string; method: string; args: unknown[] }>,
   fixtures: {} as Record<string, unknown[]>,
   rpc: vi.fn(),
   semanticSearch: vi.fn(),
+  indexPending: vi.fn().mockResolvedValue(0),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -28,6 +29,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 
 vi.mock("./semanticMemory", () => ({
+  indexPendingSemanticMemoryMessages: indexPending,
   searchSemanticHistoricalMessages: semanticSearch,
 }));
 
@@ -45,6 +47,8 @@ describe("memory repository account ownership", () => {
     Object.keys(fixtures).forEach((key) => delete fixtures[key]);
     rpc.mockReset();
     semanticSearch.mockReset();
+    indexPending.mockReset();
+    indexPending.mockResolvedValue(0);
   });
 
   it("restricts user-memory retrieval to the authenticated account id", async () => {
