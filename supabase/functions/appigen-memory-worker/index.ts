@@ -175,9 +175,15 @@ async function processMemoryJob(job: Json) {
   const jobType = string(job.job_type);
   if (!userId) throw new Error("Memory job is missing its owner.");
   if (jobType === "index_project") return await indexProject(job, userId, projectId);
-  if (jobType === "index_conversation" || jobType === "summarize_conversation" || jobType === "extract_user_memories") {
-    return await indexConversation(job, userId, projectId, payload);
-  }
+  if (jobType === "index_conversation") {
+  return await indexConversation(job, userId, projectId, payload);
+}
+if (jobType === "summarize_conversation") {
+  return await summarizeConversationJob(job, userId, projectId, payload);
+}
+if (jobType === "extract_user_memories") {
+  return await extractUserMemoriesJob(job, userId, projectId, payload);
+}
   if (jobType === "refresh_product_knowledge") return;
   throw new Error(`Unsupported memory job type: ${jobType}`);
 }
