@@ -109,8 +109,7 @@ async function summarizeConversationJob(job: Json, userId: string, projectId: st
   const context = await loadConversation(job, userId, projectId, payload);
   if (!context) return;
 
-  const { sourceTable, sourceRecordId, source, messages, conversationKey } = context;
-  const summary = summarizeConversation(messages);
+const { sourceTable, sourceRecordId, messages, conversationKey } = context;  const summary = summarizeConversation(messages);
 
   const { error } = await supabase.from("appigen_conversation_summaries").upsert({
     user_id: userId,
@@ -185,12 +184,12 @@ if (jobType === "extract_user_memories") {
   return await extractUserMemoriesJob(job, userId, projectId, payload);
 }
 if (jobType === "summarize_conversation") {
+if (jobType === "summarize_conversation") {
   return await summarizeConversationJob(job, userId, projectId, payload);
 }
 if (jobType === "extract_user_memories") {
   return await extractUserMemoriesJob(job, userId, projectId, payload);
 }
-  if (jobType === "refresh_product_knowledge") return;
   throw new Error(`Unsupported memory job type: ${jobType}`);
 }
 
