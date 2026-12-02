@@ -127,7 +127,28 @@ export function extractExplicitPreferences(messages: ReturnType<typeof normalize
     if (message.role !== "user") continue;
     const content = message.content.trim().slice(0, 1200);
     const language = content.match(/\b(?:please )?(?:reply|respond|answer|baat)(?: to me)? in (english|hindi|hinglish|roman hindi)\b/i);
-    if (language) output.push({ category: "communication", key: "response_language", value: language[1].toLowerCase(), sourceMessageId: message.id, confidence: 0.98 });
+
+let languageValue = language?.[1]?.toLowerCase();
+
+if (!languageValue) {
+  if (/\b(?:mujhe|mujhko)\s+hindi\s+(?:me|mein)\s+(?:jawab|reply|answer)\s+(?:dena|dena hai|karna)\b/i.test(content)) {
+    languageValue = "hindi";
+  } else if (/\bhinglish\s+(?:me|mein)\s+(?:baat|reply|jawab)\s+(?:karo|karna|karna hai)\b/i.test(content)) {
+    languageValue = "hinglish";
+  } else if (/\broman hindi\s+(?:me|mein)\s+(?:reply|jawab|baat)\s+(?:karna|karo|dena)\b/i.test(content)) {
+    languageValue = "roman hindi";
+  }
+}
+
+if (languageValue) {
+  output.push({
+    category: "communication",
+    key: "response_language",
+    value: languageValue,
+    sourceMessageId: message.id,
+    confidence: 0.98,
+  });
+}
     const style = content.match(/\b(?:i prefer|i like|please use|use) (dark mode|light mode|compact layout|simple language|short answers|detailed answers)\b/i);
     if (style) output.push({ category: "preference", key: style[1].toLowerCase().replace(/\s+/g, "_"), value: style[1], sourceMessageId: message.id, confidence: 0.92 });
   }
