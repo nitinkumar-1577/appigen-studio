@@ -47,7 +47,20 @@ describe("AppiGen memory indexing", () => {
       { category: "preference", key: "compact_layout", value: "compact layout", sourceMessageId: "pref-2", confidence: 0.92 },
     ]);
   });
+  it("extracts explicit Hindi and Hinglish response preferences", () => {
+    const messages = normalizeIndexedMessages([
+      { id: "hi-1", role: "user", content: "Mujhe Hindi me jawab dena", timestamp: 1 },
+      { id: "hi-2", role: "user", content: "Hinglish me baat karo", timestamp: 2 },
+      { id: "hi-3", role: "user", content: "Roman Hindi mein reply karna", timestamp: 3 },
+      { id: "hi-4", role: "assistant", content: "Theek hai", timestamp: 4 },
+    ]);
 
+    expect(extractExplicitPreferences(messages)).toEqual([
+      { category: "communication", key: "response_language", value: "hindi", sourceMessageId: "hi-1", confidence: 0.98 },
+      { category: "communication", key: "response_language", value: "hinglish", sourceMessageId: "hi-2", confidence: 0.98 },
+      { category: "communication", key: "response_language", value: "roman hindi", sourceMessageId: "hi-3", confidence: 0.98 },
+    ]);
+  });
   it("builds project inventory from saved files, routes, components, forms, and state", () => {
     const result = buildProjectInventory({
       title: "Book shop",
