@@ -7,6 +7,7 @@ describe("AppiGen memory indexing", () => {
     const normalized = normalizeIndexedMessages(messages);
     expect(normalized).toHaveLength(1200);
     expect(normalized[0].content).toBe("Original message 0");
+    expect(normalized[0].syntheticId).toBe(true);
     expect(normalized.at(-1)?.content).toBe("Original message 1199");
     expect(messages).toHaveLength(1200);
   });
@@ -31,6 +32,7 @@ describe("AppiGen memory indexing", () => {
     const summary = summarizeConversation(messages);
     expect(summary.decisions[0].sourceMessageId).toBe("user-msg-1");
     expect(summary.unresolved[0].sourceMessageId).toBe("user-msg-2");
+    expect(normalized[0].syntheticId).toBe(false);
     expect(summary.sourceMessageCount).toBe(3);
   });
 
