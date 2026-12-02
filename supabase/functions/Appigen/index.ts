@@ -2299,8 +2299,8 @@ Deno.serve(async (req) => {
       6000,
     )
   : [];
-      const contextBrief = projectContextBrief(code || undefined, prompt, body);
-      const conversationUnderstanding =
+      const projectCode = typeof body.code === "string" ? body.code : "";
+const contextBrief = projectContextBrief(projectCode || undefined, prompt, body);      const conversationUnderstanding =
   typeof body.conversationUnderstanding === "string"
     ? body.conversationUnderstanding.slice(0, 4000)
     : undefined;
@@ -2350,7 +2350,7 @@ let webSearchMessage: string | undefined;
         providers,
         provider,
         prompt,
-        code,
+        projectCode,
         conversation,
         typeof body.system === "string" ? body.system.slice(0, 4000) : undefined,
         typeof body.model === "string" ? body.model : undefined,
