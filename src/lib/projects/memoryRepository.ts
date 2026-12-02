@@ -1,7 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
 import { asAppigenRuntimeClient, type AppigenRuntimeDatabase } from "@/lib/backend/types";
 import type { MemorySearchResult, ProjectCandidate } from "./assistantAwareness";
-import { searchSemanticHistoricalMessages } from "./semanticMemory";
+import {
+  indexPendingSemanticMemoryMessages,
+  searchSemanticHistoricalMessages,
+} from "./semanticMemory";
 const db = asAppigenRuntimeClient(supabase);
 export type UserMemory = AppigenRuntimeDatabase["public"]["Tables"]["appigen_user_memories"]["Row"];
 type ProjectKnowledge = AppigenRuntimeDatabase["public"]["Tables"]["appigen_project_knowledge"]["Row"];
@@ -43,6 +46,7 @@ export async function searchHistoricalMessages(
   let semanticResults: MemorySearchResult[] = [];
 
   try {
+        await indexPendingSemanticMemoryMessages(userId, 1);
     semanticResults = await searchSemanticHistoricalMessages(
       userId,
       normalizedQuery,
