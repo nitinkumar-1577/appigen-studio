@@ -7,11 +7,16 @@ describe("backendManager (Phase 6 unified abstraction)", () => {
     expect(defaultBackendMode()).toBe("shared");
   });
 
-  it("routes shared provisioning to ready/configured shared context", async () => {
+  it("configures only shared-mode metadata and does not claim live health or generated-app Auth", async () => {
     const result = await provisionBackend({ generatedAppId: "app-1", ownerId: "u1", mode: "shared" });
     expect(result.ok).toBe(true);
-    expect(result.status).toBe("ready");
-    expect(getBackendContext({ generatedAppId: "app-1", mode: "shared" }).mode).toBe("shared");
+    expect(result.status).toBe("configured");
+    const context = getBackendContext({ generatedAppId: "app-1", mode: "shared" });
+    expect(context.mode).toBe("shared");
+    expect(context.capabilities).toMatchObject({ database: true, auth: false, storage: false, realtime: false, edgeFunctions: false });
+    const health = await healthCheckBackend({ generatedAppId: "app-1", ownerId: "u1", mode: "shared", provisioningStatus: "configured", config: {} });
+    expect(health.ok).toBe(false);
+    expect(health.status).toBe("unverified");
   });
 
   it("does not fake dedicated provisioning without provider prerequisites", async () => {

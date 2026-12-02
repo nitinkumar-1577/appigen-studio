@@ -7,6 +7,7 @@ import { searchTavily, shouldSearchWeb } from "./tavilySearch.ts";
 // AI stages: 5 Generate (multi-file) · 6 Validate · 7 Auto-Repair · 8 Clean
 // Critical: never run sequential long AI calls inside the edge request.
 import { validateGeneratedCode } from "../../../src/lib/preview/validateGeneratedCode.ts";
+import { validateBackendManifest } from "../../../src/lib/backend/backendManifest.ts";
 import { createImplementationPlan, extractExplicitRequirements, formatImplementationPlan, type ImplementationPlan } from "../../../src/lib/projects/implementationPlan.ts";
 import { extractChatCompletionCode } from "../_shared/groqResponse.ts";
 import { parseChatProviderResponse } from "../_shared/providerResponse.ts";
@@ -2127,6 +2128,7 @@ async function generateBuildFile(providers: Providers, requestedProvider: Provid
   const apiKeyFor = (provider: ProviderName) => providerKey(providers, provider);
   const context = {
     requirements: Array.isArray(body.requirements) ? body.requirements.filter((item) => typeof item === "string") : [],
+    backendManifest: validateBackendManifest(body.backendManifest) ? JSON.stringify(body.backendManifest).slice(0, 12000) : "",
     fileTree: Array.isArray(body.fileTree) ? body.fileTree.filter((item) => typeof item === "string") : [],
     existingSource: typeof body.existingSource === "string" ? body.existingSource.slice(0, 22000) : "",
     implementationContext: typeof body.implementationContext === "string" ? body.implementationContext.slice(0, 10000) : "",
@@ -2152,7 +2154,7 @@ async function generateBuildFile(providers: Providers, requestedProvider: Provid
       reasoning_effort: "low",
       messages: [
         { role: "system", content: `You are AppiGen's file-by-file implementation agent. Generate exactly one complete source file. Return strict JSON only: {"path":"${path}","content":"..."}. No markdown, no other files, no prose. Preserve the user's requested behavior and established project architecture. Ensure syntactically complete code, resolve imports against the provided file tree, and do not use placeholders. Keep user-facing text/content aligned with the user's request language and script when applicable.` },
-        { role: "user", content: `${responseLanguageContract(body)}\nIntent: ${typeof body.intent === "string" ? body.intent : "build"}\n\nOriginal user prompt (authoritative):\n${prompt}\n\nTarget file: ${path}\nPurpose: ${purpose}\n\nComplete requirements and traceability:\n${JSON.stringify(context.requirements)}\n\nProject file tree:\n${context.fileTree.join("\n")}\n\nProject understanding:\n${context.projectUnderstanding || "(none)"}\n\nProject memory (project-scoped):\n${context.projectMemory || "(none)"}\n\nRecent change tracking:\n${context.changeSummary || "(none)"}\n\nFollow-up context (resolve references to previous work):\n${context.followUp || "(none)"}\n\nExisting source relevant to this target:\n${context.existingSource}\n\nPreviously generated implementation context:\n${context.implementationContext}\n\nArchitecture/specification decisions:\n${context.architecture}` },
+        { role: "user", content: `${responseLanguageContract(body)}\nIntent: ${typeof body.intent === "string" ? body.intent : "build"}\n\nOriginal user prompt (authoritative):\n${prompt}\n\nTarget file: ${path}\nPurpose: ${purpose}\n\nComplete requirements and traceability:\n${JSON.stringify(context.requirements)}\n\nBackend planning manifest (planning only; do not claim these resources are provisioned or import unsupported SDKs):\n${context.backendManifest || "(none)"}\n\nProject file tree:\n${context.fileTree.join("\n")}\n\nProject understanding:\n${context.projectUnderstanding || "(none)"}\n\nProject memory (project-scoped):\n${context.projectMemory || "(none)"}\n\nRecent change tracking:\n${context.changeSummary || "(none)"}\n\nFollow-up context (resolve references to previous work):\n${context.followUp || "(none)"}\n\nExisting source relevant to this target:\n${context.existingSource}\n\nPreviously generated implementation context:\n${context.implementationContext}\n\nArchitecture/specification decisions:\n${context.architecture}` },
       ],
     }, { retries: 0, timeoutMs: Math.min(candidate === "nvidia" ? 105000 : FAST_GENERATION_TIMEOUT_MS, timeoutMs) });
     const raw = extractChatCompletionCode(response, providerLabel(candidate), model).trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");

@@ -1,3 +1,5 @@
+import { createBackendManifest, type BackendManifest } from "@/lib/backend/backendManifest";
+
 export type RequirementSource = "explicit" | "inferred" | "assumption" | "suggestion";
 
 export interface PlannedFile {
@@ -121,6 +123,7 @@ export interface QualityCriterion {
 export interface ImplementationPlan {
   intent: string;
   specification: ProductSpecification;
+  backendManifest: BackendManifest;
   architecture: ProjectArchitecture;
   requirements: string[];
   requirementTrace: RequirementTrace[];
@@ -747,6 +750,7 @@ export function createImplementationPlan({
   const implementationPlan: ImplementationPlan = {
     intent: `${category} for ${resolvedDomain} (${normalizedComplexity})`,
     specification,
+    backendManifest: createBackendManifest(specification),
     architecture,
     requirements,
     requirementTrace: trace,

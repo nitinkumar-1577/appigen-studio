@@ -1119,6 +1119,7 @@ export const PromptPanel = ({
 
               return (
                 <article
+                  id={`message-${message.timestamp}`}
                   key={`${message.timestamp}-${index}`}
                   className={cn(
                     "max-w-[94%] whitespace-pre-wrap break-words rounded-[14px] border px-3 py-2.5 shadow-soft",
@@ -1264,7 +1265,7 @@ export const PromptPanel = ({
                 aria-live="polite"
               >
                 <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" />
-            <span className="font-medium animate-pulse">
+            <span className="font-medium thinking-highlight">
               {isBuildThinking
                 ? progressStage === "Inspecting existing files"
                   ? "Reviewing project context"

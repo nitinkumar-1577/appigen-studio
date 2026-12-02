@@ -136,6 +136,15 @@ describe("PromptPanel prompt focus", () => {
   });
 });
 
+describe("PromptPanel progress accessibility", () => {
+  it("shows an accessible, reduced-motion-aware thinking state", () => {
+    render(<PromptPanel {...props()} hasCode isChatThinking />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Thinking");
+    expect(screen.getByText("Thinking")).toHaveClass("thinking-highlight");
+  });
+});
+
 const activityMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
   role: "assistant",
   kind: "activity",
@@ -247,6 +256,29 @@ describe("assistant markdown rendering", () => {
       }));
       fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
       expect(onEditMessage).toHaveBeenCalledWith(123);
+    });
+
+    it("creates a message anchor for every copied message link", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        writable: true,
+        value: { writeText },
+      });
+
+      render(
+        <PromptPanel
+          {...props()}
+          messages={[{ role: "user", content: "A saved message", timestamp: 456 } satisfies ChatMessage]}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy message link" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+      const copiedUrl = new URL(writeText.mock.calls[0][0] as string);
+      const messageId = decodeURIComponent(copiedUrl.hash.slice(1));
+      expect(messageId).toBe("message-456");
+      expect(document.getElementById(messageId)).toHaveTextContent("A saved message");
     });
 
     it("records feedback, reads aloud with pause/stop, and requests response regeneration", () => {

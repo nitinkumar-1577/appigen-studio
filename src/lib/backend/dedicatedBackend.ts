@@ -1,11 +1,11 @@
 import type { BackendCapabilities, BackendOperationResult, GeneratedBackendContext, ProvisioningRequest } from "./types";
 
 export const DEDICATED_CAPABILITIES: BackendCapabilities = {
-  database: true,
-  auth: true,
-  storage: true,
-  realtime: true,
-  edgeFunctions: true,
+  database: false,
+  auth: false,
+  storage: false,
+  realtime: false,
+  edgeFunctions: false,
 };
 
 export interface DedicatedPrerequisites {

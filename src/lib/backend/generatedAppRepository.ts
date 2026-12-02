@@ -26,13 +26,22 @@ function asProvisioningStatus(value: unknown): ProvisioningStatus {
 
 export async function ensureGeneratedApp(input: { ownerId: string; appigenProjectId: string | null; name: string; mode: BackendMode }): Promise<GeneratedAppRecord> {
   if (input.appigenProjectId) {
-    const { data: existing } = await appigenSupabase
+    // The unique owner/project key makes concurrent Save/config initialization
+    // idempotent. Keep null project IDs on the insert path: PostgreSQL permits
+    // multiple NULL project IDs and a local workspace has no saved identity yet.
+    const { data, error } = await appigenSupabase
       .from("generated_apps")
+      .upsert({
+        owner_id: input.ownerId,
+        appigen_project_id: input.appigenProjectId,
+        name: input.name,
+        backend_mode: input.mode,
+        status: "configured",
+      }, { onConflict: "owner_id,appigen_project_id" })
       .select("*")
-      .eq("owner_id", input.ownerId)
-      .eq("appigen_project_id", input.appigenProjectId)
-      .maybeSingle();
-    if (existing) return existing as GeneratedAppRecord;
+      .single();
+    if (error) throw error;
+    return data as GeneratedAppRecord;
   }
   const { data, error } = await appigenSupabase
     .from("generated_apps")

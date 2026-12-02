@@ -38,11 +38,24 @@ function isNegativeConversation(prompt?: string): boolean {
 function explicitlyDeclinesProjectChange(prompt?: string): boolean {
   if (!prompt?.trim()) return false;
   const text = prompt.trim().toLowerCase();
-  return (
-    /\b(?:don't|dont|do not|never)\s+(?:(?:want|need)\s+(?:(?:you\s+)?to\s+)?)?(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch)\b/i.test(text) ||
-    /\b(?:mat|abhi nahi|not yet)\b.{0,24}\b(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch|banao|bana|bnao|banado)\b/i.test(text) ||
-    /\b(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch)\b.{0,24}\b(?:mat|nahi|nhi)\s+(?:karo|karna|krna|do|dijiye|please)\b/i.test(text)
-  );
+  const declinedActionPatterns = [
+    /\b(?:don't|dont|do not|never)\s+(?:(?:want|need)\s+(?:(?:you\s+)?to\s+)?)?(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch)\b/gi,
+    /\b(?:mat|abhi nahi|not yet)\b.{0,24}\b(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch|banao|bana|bnao|banado)\b/gi,
+    /\b(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|undo|revert|rollback|restore|start|run|queue|launch)\b.{0,24}\b(?:mat|nahi|nhi)\s+(?:karo|karna|krna|do|dijiye|please)\b/gi,
+  ];
+  const hasDeclinedAction = declinedActionPatterns.some((pattern) => pattern.test(text));
+  if (!hasDeclinedAction) return false;
+
+  // A constraint such as "don't change the layout" can accompany a separate
+  // positive edit request. Remove only the declined action phrases before
+  // deciding whether the whole message is a refusal.
+  const remaining = declinedActionPatterns.reduce(
+    (value, pattern) => value.replace(pattern, " "),
+    text,
+  ).replace(/\b(?:a|the|this|that|my)\s+(?:new\s+)?(?:build|change)\b/gi, " ");
+  const positiveAction =
+    /\b(?:build|create|generate|develop|implement|add|change|update|modify|edit|fix|remove|delete|replace|improve|refine|polish|make\s+(?:it|this|the|my)|banao|bana do|bnao|kar do|kr do|krdo|acha\s+(?:karo|kro|krdo)|accha\s+(?:karo|kro|krdo)|achha\s+(?:karo|kro|krdo)|behtar\s+(?:karo|kro|krdo))\b/i;
+  return !positiveAction.test(remaining);
 }
 
 export function shouldAllowResolvedBuild(
@@ -216,7 +229,7 @@ export function normalizeConversationSearchTerm(term: string): string {
 }
 const QUESTION_CUES = /^(?:\s*(?:why|how|what|where|which|when|who|can|could|would|should|is|are|do|does|did|will|explain|tell me|show me|describe|help me understand)\b)|\b(kya|kyu|kyun|kaise|kese|kaisa|kaisi|kab|kahan|kaun|batao|bata|btao|samjhao|samjha|samajh|smajh|samjh|explain karo|bata do|kaam kaise|kaise kaam|kese kaam)\b|[?？]\s*$|क्या|क्यों|कैसे|कैसा|कैसी|कब|कहाँ|कौन|बताओ|समझाओ/i;
 const EXPLICIT_BUILD = /\b(build|create|generate|develop|scaffold|implement|code|make me|make a|create a|build a|develop a|start building|app bana|website bana|project bana|app banao|bana do|banao|banado|bnao|bna do|bana ke do|create kar do|implement kar do|add kar do|add kr do|add krdo|feature bana|login bana|system bana|page bana)\b|बनाओ|बना दो|बनाइए|तैयार करो|इम्प्लीमेंट करो|जोड़ दो|लागू करो/i;
-const EDIT_FOLLOWUP = /\b(add|change|update|modify|edit|fix|remove|delete|replace|adjust|improve|refine|polish|refactor|rename|move|integrate|include|also add|now add|make\s+(?:it|this|the|my)|abhi|isme|is mein|is me|usko|usme|isko|isey|ise|pehle wala|ye|yahan|wahan|button|page|feature|login|signup|auth|design|color|theme|layout|responsive|bug|error|issue|crash|not working|working nahi|nahi ho raha|nhi ho raha|theek karo|thik karo|sahi karo|kr do|krdo|kar do|kardo)\b|ठीक करो|बदल दो|जोड़ दो|हटा दो|सुधारो|डिज़ाइन/i;
+const EDIT_FOLLOWUP = /\b(add|change|update|modify|edit|fix|remove|delete|replace|adjust|improve|refine|polish|refactor|rename|move|integrate|include|also add|now add|make\s+(?:it|this|the|my)|abhi|theek karo|thik karo|sahi karo|kr do|krdo|kar do|kardo|not working|working nahi|nahi ho raha|nhi ho raha|(?:acha|accha|achha|behtar|sundar)\s+(?:karo|kro|krdo))\b|ठीक करो|बदल दो|जोड़ दो|हटा दो|सुधारो|डिज़ाइन/i;
 const PLANNING_DISCUSS = /\b(kya-kya|kya kya|suggest|idea|plan|scope|options?|ho sakta hai|possible|should i|recommend|soch raha|discuss|charcha|batao kya)\b|बताओ क्या|क्या-क्या|सुझाव|योजना/i;
 const UNDO_REVERT = /\b(undo|revert|rollback|roll back|go back|restore|previous version|pehle jaisa|wapis|wapas|hata do last|pichla)\b|वापस|पिछला|रिवर्ट/i;
 const BUG_REPORT = /\b(bug|error|issue|broken|crash|not working|doesn'?t work|fails?|failing|glitch|problem|kuch nahi ho raha|click par|galat hai|theek karo|thik karo)\b|काम नहीं|गलत|दिक्कत|एरर/i;
@@ -262,7 +275,13 @@ const responseLanguage = detectResponseLanguage(text, previousUserTexts);
   }
 
 
-  const isQuestion = isQuestionLike(text) || (PLANNING_DISCUSS.test(lower) && !/\b(ab|abhi|now)\b.*\b(bana|banao|bnao|build|create|add)\b/i.test(lower));
+  const isHinglishProjectEditStatement =
+    /^\s*(?:is|iss)\s+(?:project|app|website|site|dashboard|page)\s+(?:mein|me|par|per)\b/i.test(text) &&
+    EDIT_FOLLOWUP.test(lower) &&
+    !/[?？]/.test(text);
+  const isQuestion =
+    (isQuestionLike(text) && !isHinglishProjectEditStatement) ||
+    (PLANNING_DISCUSS.test(lower) && !/\b(ab|abhi|now)\b.*\b(bana|banao|bnao|build|create|add)\b/i.test(lower));
   const wantsUndo = UNDO_REVERT.test(lower);
 
   const priorUserContext = (options.conversation ?? [])

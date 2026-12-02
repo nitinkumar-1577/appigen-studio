@@ -117,7 +117,7 @@ export const BackendDeployPage = ({ projectId, projectTitle }: Props) => {
         projectName: projectTitle,
         organizationId: undefined,
       });
-      const status = result.ok ? "ready" : (mode === "dedicated" ? "not_configured" : "configured");
+      const status = result.status === "ready" ? "ready" : (result.ok || mode === "shared" ? "configured" : "not_configured");
       persist({
         ...state,
         config: {
@@ -237,7 +237,7 @@ export const BackendDeployPage = ({ projectId, projectTitle }: Props) => {
               <button onClick={() => void switchMode("shared")} className={mode === "shared" ? "rounded-lg border border-primary bg-primary/10 px-3 py-2 text-sm font-medium" : "rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary/50"}>Shared Supabase <span className="block text-[11px] text-muted-foreground">Default · tenant-isolated</span></button>
               <button onClick={() => void switchMode("dedicated")} className={mode === "dedicated" ? "rounded-lg border border-primary bg-primary/10 px-3 py-2 text-sm font-medium" : "rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary/50"}>Dedicated Supabase <span className="block text-[11px] text-muted-foreground">Optional per app</span></button>
             </div>
-            <p className="text-xs text-muted-foreground">Shared mode uses AppiGen&apos;s shared backend with strict per-app/per-owner RLS isolation (generated app data tables + policies). Dedicated mode provisions/connects an independent Supabase project when management credentials and permissions are available.</p>
+            <p className="text-xs text-muted-foreground">Shared mode stores owner-scoped JSON records in AppiGen&apos;s generic data table when its migration is applied. It does not create a separate database or generated-app Auth, Storage, Realtime, or Edge Functions. Dedicated project creation remains gated on server-side provider credentials and permissions.</p>
             <div className="flex flex-wrap gap-2">
               <button onClick={() => void provision()} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-lg bg-gradient-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" />{busy === "provision" ? "Working..." : "Provision / Configure"}</button>
               <button onClick={() => void runHealth()} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold hover:bg-secondary disabled:opacity-50"><Link2 className="h-3.5 w-3.5" />{busy === "health" ? "Checking..." : "Connection / Health check"}</button>
@@ -253,10 +253,10 @@ export const BackendDeployPage = ({ projectId, projectTitle }: Props) => {
               <div className="mt-1 grid grid-cols-2 gap-1 text-muted-foreground sm:grid-cols-3">
                 <span>Database: {context.capabilities.database ? "supported" : "n/a"}</span>
                 <span>Auth: {context.capabilities.auth ? "supported" : "n/a"}</span>
-                <span>Storage: {context.capabilities.storage ? "supported (dedicated/config)" : "shared config-dependent"}</span>
+                <span>Storage: {context.capabilities.storage ? "available" : "not provisioned"}</span>
                 <span>Realtime: {context.capabilities.realtime ? "supported" : "n/a"}</span>
                 <span>Edge Functions: {context.capabilities.edgeFunctions ? "supported" : "n/a"}</span>
-                <span>Isolation: strict per-app/per-owner RLS</span>
+                <span>Isolation: owner-scoped RLS (migration required)</span>
               </div>
             </div>
           </div>

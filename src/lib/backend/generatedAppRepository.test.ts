@@ -10,20 +10,40 @@ function makeChain(): Record<string, (...args: unknown[]) => unknown> {
   chain.single = single;
   chain.maybeSingle = maybeSingle;
   chain.select = vi.fn(() => chain);
+  chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ error: null }).then(resolve);
   return chain;
 }
 const select = vi.hoisted(() => vi.fn(() => makeChain()));
 const insert = vi.hoisted(() => vi.fn(() => ({ select: vi.fn(() => ({ single })) })));
 const update = vi.hoisted(() => vi.fn(() => makeChain()));
 const del = vi.hoisted(() => vi.fn(() => makeChain()));
-const upsert = vi.hoisted(() => vi.fn(async () => ({ error: null })));
+const upsert = vi.hoisted(() => vi.fn(() => makeChain()));
 const from = vi.hoisted(() => vi.fn(() => ({ select, insert, upsert, update, delete: del })));
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from } }));
 
-import { createDeploymentRecord, sharedCreateRecord, sharedDeleteRecord, sharedListRecords, sharedUpdateRecord, upsertBackendConfig } from "./generatedAppRepository";
+import { createDeploymentRecord, ensureGeneratedApp, sharedCreateRecord, sharedDeleteRecord, sharedListRecords, sharedUpdateRecord, upsertBackendConfig } from "./generatedAppRepository";
 
 describe("generatedAppRepository shared-backend tenant-isolated CRUD helpers", () => {
+  it("upserts one metadata row per owner and saved project for duplicate-save safety", async () => {
+    single.mockResolvedValueOnce({ data: {
+      id: "generated-app-1",
+      owner_id: "user1",
+      appigen_project_id: "project-1",
+      name: "Project",
+      backend_mode: "shared",
+      status: "configured",
+      created_at: "",
+      updated_at: "",
+    }, error: null });
+
+    const app = await ensureGeneratedApp({ ownerId: "user1", appigenProjectId: "project-1", name: "Project", mode: "shared" });
+
+    expect(app.id).toBe("generated-app-1");
+    expect(from).toHaveBeenCalledWith("generated_apps");
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ owner_id: "user1", appigen_project_id: "project-1" }), { onConflict: "owner_id,appigen_project_id" });
+  });
+
   it("calls generated_app_data with app+owner scoped payloads (RLS-enforced at DB)", async () => {
     single.mockResolvedValueOnce({ data: { id: "r1", collection: "todos", record: { t: 1 }, created_at: "", updated_at: "" }, error: null });
     const created = await sharedCreateRecord("appA", "user1", "todos", { t: 1 });

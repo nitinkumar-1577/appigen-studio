@@ -224,6 +224,7 @@ async function processJob(job: Json) {
         file: { path: file.path, purpose: file.purpose },
         requirements: Array.isArray(plan.requirements) ? plan.requirements : [prompt],
         specification: plan.specification ?? null,
+        backendManifest: plan.backendManifest ?? null,
         requirementTrace: Array.isArray(plan.requirementTrace) ? plan.requirementTrace : [],
         fileTree: allPaths,
         existingSource: editMode ? existingCode.slice(0, 22000) : "",

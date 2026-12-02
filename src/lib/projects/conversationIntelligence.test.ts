@@ -471,6 +471,97 @@ describe("Hinglish recall prompt normalization", () => {
 });
 
 describe("informal prompt understanding regressions", () => {
+  it("keeps ordinary discussion about project features from starting a build", () => {
+    for (const prompt of [
+      "I have a question about the login page",
+      "I was wondering about the button on this page",
+      "I want to discuss the feature for login",
+    ]) {
+      expect(analyzeIntent(prompt, { hasExistingProject: true }).shouldBuild).toBe(false);
+    }
+  });
+
+  it("still builds when the user explicitly asks to edit a feature", () => {
+    for (const prompt of [
+      "Add a login button",
+      "Change the page layout",
+      "Make this feature responsive",
+    ]) {
+      expect(analyzeIntent(prompt, { hasExistingProject: true }).shouldBuild).toBe(true);
+    }
+  });
+
+  it("applies requested polish while preserving explicitly protected layout", () => {
+    expect(analyzeIntent(
+      "Make it more professional but don't change the existing layout",
+      { hasExistingProject: true },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "baaki sab jesa h wesa hi rehne do bs dashboard ka design acha kro",
+      { hasExistingProject: true },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "I don't want you to add a payment page",
+      { hasExistingProject: true },
+    ).shouldBuild).toBe(false);
+  });
+
+  it("handles the informal Hindi, context, correction, and clarification acceptance scenarios", () => {
+    expect(analyzeIntent(
+      "ek website bna do jisme login bhi ho",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "mujhe ek modren profeshnal websit chiye jisme loging or regestration ho",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "agar mujhe ek school management system banana ho to usme kya kya hona chahiye?",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(false);
+    expect(analyzeIntent(
+      "ab isi requirements ke according school management system bana do",
+      {
+        hasExistingProject: false,
+        conversation: [
+          { role: "user", content: "What should a school management system include?" },
+          { role: "assistant", content: "It could include attendance and teacher accounts." },
+        ],
+      },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "isme student login bhi add kro",
+      { hasExistingProject: true },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "nhi mera mtlb student login nhi teacher login tha",
+      {
+        hasExistingProject: true,
+        conversation: [{ role: "user", content: "Add student login to the school app" }],
+      },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "baaki sab jesa h wesa hi rehne do bs dashboard ka design acha kro",
+      { hasExistingProject: true },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "Is project mein ek modern contact page add karo",
+      { hasExistingProject: true },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "API kya hoti h simple example se smjhao",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(false);
+    expect(analyzeIntent(
+      "payment bhi hona chahiye",
+      { hasExistingProject: true },
+    ).shouldBuild).toBe(true);
+    expect(analyzeIntent(
+      "payment bhi hona chahiye",
+      { hasExistingProject: false },
+    ).shouldBuild).toBe(false);
+  });
+
   it("recognizes incomplete and typo-filled app requests as explicit creation intent", () => {
     expect(analyzeIntent(
       "ek website bnani h jisme login bhi ho",

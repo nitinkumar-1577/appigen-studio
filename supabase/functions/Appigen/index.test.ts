@@ -7,6 +7,7 @@ describe("Appigen v126 provider and review behavior", () => {
   let splitPromptIntoChunks: (prompt: string, maxCharacters?: number) => string[];
   let mergeProjectFiles: (original: string, generated: string) => string;
   let providerRequestBody: (provider: string, body: Record<string, unknown>) => Record<string, unknown>;
+  let providerStreamingRequest: (provider: string, apiKey: string, body: Record<string, unknown>) => { url: string; headers: Record<string, string>; body: string };
   let providerFallbackOrder: (providers: Record<string, string>, requested: string) => string[];
   let executeProviderFailover: <T>(providers: Record<string, string>, requested: string, attempt: (provider: string) => Promise<T>) => Promise<{ provider: string; value: T }>;
   let isProviderUnavailable: (error: unknown) => boolean;
@@ -22,7 +23,22 @@ describe("Appigen v126 provider and review behavior", () => {
       env: { get: () => undefined },
       serve: vi.fn(),
     };
-  ({ providerErrorCode, providerErrorMetadata, incrementalReviewResponse, splitPromptIntoChunks, mergeProjectFiles, providerRequestBody, providerFallbackOrder, executeProviderFailover, isProviderUnavailable, relevantProjectSource, outputTokenBudget, validatePlannedFiles,ensureAppStylesImport, responseRegenerationInstruction } = await import("./index.ts"));
+  ({ providerErrorCode, providerErrorMetadata, incrementalReviewResponse, splitPromptIntoChunks, mergeProjectFiles, providerRequestBody, providerStreamingRequest, providerFallbackOrder, executeProviderFailover, isProviderUnavailable, relevantProjectSource, outputTokenBudget, validatePlannedFiles,ensureAppStylesImport, responseRegenerationInstruction } = await import("./index.ts"));
+  });
+  it("requests real token streaming from the configured chat provider", () => {
+    const request = providerStreamingRequest("groq", "test-key", {
+      model: "test-model",
+      messages: [{ role: "user", content: "Explain APIs" }],
+    });
+
+    expect(request.url).toContain("/chat/completions");
+    expect(request.headers.Accept).toBe("text/event-stream");
+    expect(request.headers.Authorization).toBe("Bearer test-key");
+    expect(JSON.parse(request.body)).toMatchObject({
+      model: "test-model",
+      stream: true,
+      messages: [{ role: "user", content: "Explain APIs" }],
+    });
   });
   it("restores the app stylesheet import when it is missing", () => {
   const source = [
