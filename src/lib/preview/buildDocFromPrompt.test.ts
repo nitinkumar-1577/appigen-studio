@@ -67,6 +67,18 @@ export default function App() { return <LineChart />; }`
     expect(doc).not.toContain("Unsupported package: recharts");
   });
 
+  it("reports generated-app Supabase imports as unavailable in the unconfigured preview runtime", () => {
+    const doc = buildDocFromPrompt(
+      "Backend-connected app",
+      `// FILE: src/App.tsx
+import { createClient } from "@supabase/supabase-js";
+export default function App() { return <main>{String(createClient)}</main>; }`,
+    );
+
+    expect(doc).toContain('var UNSUPPORTED_PACKAGES = ["@supabase/supabase-js"];');
+    expect(doc).toContain("This package is not available in the AppiGen preview runtime.");
+  });
+
   it("loads app-specific CSS files and supports importing them from the app entry", () => {
     const doc = buildDocFromPrompt(
       "A styled app",

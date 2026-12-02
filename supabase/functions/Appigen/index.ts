@@ -75,6 +75,7 @@ PROJECT STRUCTURE (adaptive, required minimums):
 - src/styles.css: app-specific design tokens and responsive styles; import "./styles.css" from src/App.tsx.
 - Create src/pages, src/components, src/hooks, src/lib, src/data, or context files only when they are needed by the requested product and plan. Small products should stay simple; complex products should be modular.
 - Every planned file in the implementation blueprint must exist and serve a purpose. Do not create empty, duplicate, or ceremonial files.
+- When the build brief lists website routes, implement each route as its planned page/template, wire working navigation to those exact paths, reuse the planned site header/footer, and render the planned not-found page for unknown paths. Do not collapse distinct routes into one identical screen.
 - Keep meaningful workflows and domain rules separate from presentation when the product complexity warrants it.
 
 MODULE RULES:
@@ -82,6 +83,7 @@ MODULE RULES:
 - Internal imports: relative ("./components/Foo") OR alias ("@/components/Foo" -> src/*).
 - External imports allowed ONLY: "react", "react-dom", "react-dom/client", "lucide-react", "react-router-dom", "recharts", "framer-motion", "date-fns", "clsx". Nothing else.
 - Every relative import must resolve to a file included in this output. Never import an unavailable package.
+- Do not import @supabase/supabase-js or claim cloud Auth, database, Storage, Realtime, payments, or server functions are ready unless the project context explicitly supplies a configured client and provisioned resources. A planning manifest alone is not configuration; keep any unsupported integration clearly labeled and use local demo state only for a working preview.
 - CSS files are supported by the preview runtime. Import "./styles.css" from src/App.tsx; Tailwind utilities are also available.
 - Do NOT call ReactDOM.createRoot — the runtime mounts <App/> from src/App.tsx's default export.
 
@@ -299,6 +301,24 @@ export function validatePlannedFiles(
 
   if (missing.length) {
     return `The generated project is missing planned files: ${missing.join(", ")}.`;
+  }
+
+  const specification = isRecord(implementationPlan) && isRecord(implementationPlan.specification)
+    ? implementationPlan.specification
+    : null;
+  const websitePages = specification && Array.isArray(specification.pages)
+    ? specification.pages.filter((page): page is Record<string, unknown> => isRecord(page) && typeof page.path === "string")
+    : [];
+  if (websitePages.length > 1) {
+    const markers = [...source.matchAll(/^\s*\/\/\s*FILE:\s*([^\n]+)\s*$/gm)];
+    const files = new Map(markers.map((match, index) => {
+      const start = match.index! + match[0].length;
+      const end = markers[index + 1]?.index ?? source.length;
+      return [match[1].trim(), source.slice(start, end)];
+    }));
+    const routeSource = [...files].filter(([path]) => /(?:^src\/App\.(?:tsx|jsx)$|^src\/routes?\.[jt]sx?$)/.test(path)).map(([, content]) => content).join("\n");
+    const missingRoutes = websitePages.filter((page) => !routeSource.includes(JSON.stringify(page.path))).map((page) => String(page.path));
+    if (missingRoutes.length) return `The generated website is missing route registrations for: ${missingRoutes.join(", ")}.`;
   }
 
   return null;
@@ -862,6 +882,7 @@ function enhanceAndPlan(_apiKey: string, userPrompt: string, stage?: string, exi
     `Product purpose: ${spec.purpose}`,
     `Primary users/goals: ${spec.targetUsers.map((user) => `${user.role}: ${user.goals.join("; ")}`).join(" | ") || "Primary user"}`,
     `Explicit requirements: ${spec.explicitRequirements.join(" | ") || userPrompt}`,
+    spec.pages.length ? `Required website routes/templates (implement distinct content per route and a real not-found route):\n${spec.pages.map((page) => `${page.path} -> ${page.name} [${page.template}] sections: ${page.sections.join(", ")}; ${page.purpose}`).join("\n")}` : "",
     `Requirement trace: ${implementationPlan.requirementTrace.map((item) => `${item.id} -> ${item.modules.join(", ")} :: ${item.expectedBehavior}`).join(" | ")}`,
     `Implementation roadmap: ${implementationPlan.steps.join(" -> ")}`,
     `Feature file blueprint: ${implementationPlan.fileBlueprint.map((file) => `${file.path} — ${file.purpose}`).join("; ")}`,
@@ -1145,7 +1166,10 @@ async function createModelAssistedPlan(providers: Providers, preferred: Provider
     const blueprint = Array.isArray(candidate.fileBlueprint) ? candidate.fileBlueprint.filter((file): file is Record<string, unknown> => isRecord(file))
       .map((file) => ({ path: typeof file.path === "string" ? file.path.trim() : "", purpose: typeof file.purpose === "string" ? file.purpose.trim() : "" }))
       .filter((file) => /^(src|public)\/(?!.*(?:^|\/)\.\.?\/)[A-Za-z0-9_./-]+\.(?:tsx?|jsx?|css|html|json|svg)$/.test(file.path) && !file.path.includes("..") && Boolean(file.purpose)) : [];
-    const unique = [...new Map(blueprint.map((file) => [file.path, file])).values()].slice(0, 16);
+    const routeFiles = fallback.specification.pages.length > 1
+      ? fallback.fileBlueprint
+      : [];
+    const unique = [...new Map([...blueprint, ...routeFiles].map((file) => [file.path, file])).values()].slice(0, 16);
     if (!unique.some((file) => file.path === "src/App.tsx" || file.path === "src/App.jsx")) return fallback;
     const strings = (key: string, defaultValue: string[]) => Array.isArray(candidate[key])
       ? (candidate[key] as unknown[]).filter((item): item is string => typeof item === "string" && item.trim()).slice(0, 16)

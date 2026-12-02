@@ -119,6 +119,46 @@ it("keeps response regeneration in chat-only mode", () => {
     expect(validatePlannedFiles(source, plan)).toBeNull();
   });
 
+  it("rejects planned websites that omit a route mapping", () => {
+    const plan = {
+      fileBlueprint: [
+        { path: "src/App.tsx" },
+        { path: "src/styles.css" },
+        { path: "src/pages/AboutPage.tsx" },
+        { path: "src/pages/NotFoundPage.tsx" },
+      ],
+      specification: { pages: [{ path: "/" }, { path: "/about" }, { path: "*" }] },
+    };
+    const source = [
+      "// FILE: src/App.tsx",
+      'import Home from "./pages/HomePage"; import About from "./pages/AboutPage"; import NotFound from "./pages/NotFoundPage";',
+      'export default function App() { return <><Route path="/" element={<Home/>}/><Route path="/about" element={<About/>}/></>; }',
+      "// FILE: src/styles.css",
+      "body {}",
+      "// FILE: src/pages/AboutPage.tsx",
+      "export default function About() { return <main />; }",
+      "// FILE: src/pages/NotFoundPage.tsx",
+      "export default function NotFound() { return <main />; }",
+    ].join("\n");
+
+    expect(validatePlannedFiles(source, plan)).toContain("missing route registrations for: *");
+  });
+
+  it("passes website route validation when all planned paths are registered", () => {
+    const plan = {
+      fileBlueprint: [{ path: "src/App.tsx" }, { path: "src/styles.css" }],
+      specification: { pages: [{ path: "/" }, { path: "/about" }, { path: "*" }] },
+    };
+    const source = [
+      "// FILE: src/App.tsx",
+      'export default function App() { return <><Route path="/"/><Route path="/about"/><Route path="*"/></>; }',
+      "// FILE: src/styles.css",
+      "body {}",
+    ].join("\n");
+
+    expect(validatePlannedFiles(source, plan)).toBeNull();
+  });
+
   it("rejects an empty implementation file blueprint", () => {
     expect(validatePlannedFiles("", { fileBlueprint: [] })).toContain(
       "no project file blueprint",

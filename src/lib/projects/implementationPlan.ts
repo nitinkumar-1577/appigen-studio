@@ -1,4 +1,5 @@
 import { createBackendManifest, type BackendManifest } from "@/lib/backend/backendManifest";
+import { planWebsitePages, type PlannedWebsitePage } from "./pageArchitecture";
 
 export type RequirementSource = "explicit" | "inferred" | "assumption" | "suggestion";
 
@@ -73,6 +74,7 @@ export interface ProductSpecification {
   functionalFeatures: string[];
   workflows: WorkflowStep[];
   screens: ScreenDefinition[];
+  pages: PlannedWebsitePage[];
   navigation: string[];
   reusableComponents: PlannedFile[];
   domainEntities: DomainEntity[];
@@ -95,6 +97,7 @@ export interface ProjectArchitecture {
   strategy: "single-screen" | "focused-multi-file" | "modular-multi-screen";
   appShell: string;
   pages: PlannedFile[];
+  routes: Array<{ path: string; pageId: string; template: PlannedWebsitePage["template"] }>;
   components: PlannedFile[];
   hooks: PlannedFile[];
   contexts: PlannedFile[];
@@ -209,6 +212,10 @@ function inferCategory(prompt: string, appType?: string): string {
   if (/\b(game|board game|puzzle|quiz|arcade)\b/.test(text)) return "interactive game";
   if (/\b(dashboard|analytics|report|admin)\b/.test(text)) return "dashboard";
   if (/\b(shop|store|cart|checkout|product|catalog)\b/.test(text)) return "commerce experience";
+  if (/\b(bookstore|online bookshop)\b/.test(text)) return "bookstore website";
+  if (/\b(school website|school site)\b/.test(text)) return "school website";
+  if (/\b(news website|news site)\b/.test(text)) return "news website";
+  if (/\b(business website|agency website|restaurant website|saas marketing website)\b/.test(text)) return "business website";
   if (/\b(todo|task|planner|notes|kanban|habit|tracker)\b/.test(text)) return "productivity tool";
   if (/\b(portfolio|landing|blog|marketing|agency|restaurant)\b/.test(text)) return "content website";
   if (/\b(chat|messag|assistant)\b/.test(text)) return "communication interface";
@@ -546,8 +553,9 @@ function buildBlueprint(options: {
   existingFiles: string[];
   reqs: string[];
   prompt: string;
+  websitePages: PlannedWebsitePage[];
 }): { architecture: ProjectArchitecture; blueprint: PlannedFile[] } {
-  const { category, complexity, signals, entities, isExisting, existingFiles, reqs, prompt } = options;
+  const { category, complexity, signals, entities, isExisting, existingFiles, reqs, prompt, websitePages } = options;
   if (isExisting && existingFiles.length) {
     const existingSet = new Set(existingFiles);
     const targetPaths = uniqueStrings(reqs.flatMap((req) => modulesForRequirement(req, existingFiles.map((path) => ({ path, purpose: "" })), true)));
@@ -559,6 +567,7 @@ function buildBlueprint(options: {
         strategy: complexity === "simple" ? "focused-multi-file" : "modular-multi-screen",
         appShell: existingSet.has("src/App.tsx") ? "src/App.tsx" : existingSet.has("src/App.jsx") ? "src/App.jsx" : "src/App.tsx",
         pages: blueprint.filter((file) => /\/pages\//.test(file.path)),
+        routes: [],
         components: blueprint.filter((file) => /\/components\//.test(file.path)),
         hooks: blueprint.filter((file) => /\/hooks\//.test(file.path)),
         contexts: blueprint.filter((file) => /\/contexts?\//.test(file.path)),
@@ -577,13 +586,22 @@ function buildBlueprint(options: {
   const needsDomainLogic = complexity !== "simple" && (signals.game || /\b(calculate|calculator|validate|validation|rule|rules|score|scoring|price|total|convert|formula|parse)\b/i.test(combined));
   const needsStateHook = complexity === "complex" || (complexity === "moderate" && (signals.forms || signals.search || signals.game || reqs.length >= 5 || /\b(persist|remember|save preference|localstorage|workflow|stepper)\b/i.test(combined)));
   const needsComponents = complexity !== "simple" && (signals.multiPage || signals.charts || signals.forms || signals.game || reqs.length >= 5 || complexity === "complex");
-  const needsPageSplit = complexity !== "simple" && (signals.multiPage || reqs.length > 4 || (complexity === "complex" && (signals.game || signals.charts || signals.forms)));
+  const plannedRoutePages = websitePages.filter((page) => page.path !== "*" && page.path !== "/");
+  const needsPageSplit = (complexity !== "simple" && (signals.multiPage || reqs.length > 4 || (complexity === "complex" && (signals.game || signals.charts || signals.forms)))) || plannedRoutePages.length > 0;
   const multiScreen = complexity !== "simple" && (signals.multiPage || (complexity === "complex" && reqs.length > 4));
 
   const appFile: PlannedFile = { path: "src/App.tsx", purpose: needsPageSplit ? "Application shell and top-level composition." : "Primary application shell and screen implementation." };
   const styleFile: PlannedFile = { path: "src/styles.css", purpose: "App-specific design tokens, layout rules, and responsive styling." };
   const pageSlug = slugify(signals.game ? "game" : category, "main");
   const pageFile: PlannedFile = { path: `src/pages/${pascalFromSlug(pageSlug)}Page.tsx`, purpose: "Primary screen composition and user-visible workflow." };
+  const websitePageFiles: PlannedFile[] = plannedRoutePages.map((page) => ({
+    path: `src/pages/${pascalFromSlug(page.id)}Page.tsx`,
+    purpose: `${page.name} route (${page.path}) using the ${page.template} template. ${page.purpose}`,
+    requirementIds: page.requirementIds,
+  }));
+  const notFoundFile: PlannedFile | null = websitePageFiles.length
+    ? { path: "src/pages/NotFoundPage.tsx", purpose: "Render a clear not-found state with navigation back to a valid page." }
+    : null;
   const components: PlannedFile[] = [];
   const hooks: PlannedFile[] = [];
   const utils: PlannedFile[] = [];
@@ -605,12 +623,20 @@ function buildBlueprint(options: {
     utils.push({ path: "src/lib/sample-data.ts", purpose: "Deterministic sample data shaped to the planned entities when needed by the UI." });
   }
 
-  const coreFiles = needsPageSplit ? [appFile, pageFile, styleFile] : [appFile, styleFile];
-  const blueprint = uniqueStrings([...coreFiles.map((f) => f.path), ...components.map((f) => f.path), ...hooks.map((f) => f.path), ...utils.map((f) => f.path)])
-    .map((path) => [...coreFiles, ...components, ...hooks, ...utils].find((file) => file.path === path)!)
+  const coreFiles = websitePageFiles.length
+    ? [appFile, ...websitePageFiles, ...(notFoundFile ? [notFoundFile] : []), styleFile]
+    : needsPageSplit ? [appFile, pageFile, styleFile] : [appFile, styleFile];
+  const websiteComponents: PlannedFile[] = websitePageFiles.length
+    ? [
+        { path: "src/components/SiteHeader.tsx", purpose: "Shared responsive navigation across the planned website routes." },
+        ...(websitePageFiles.length >= 2 ? [{ path: "src/components/SiteFooter.tsx", purpose: "Shared footer with consistent supporting navigation across the planned website routes." }] : []),
+      ]
+    : [];
+  const blueprint = uniqueStrings([...coreFiles.map((f) => f.path), ...websiteComponents.map((f) => f.path), ...components.map((f) => f.path), ...hooks.map((f) => f.path), ...utils.map((f) => f.path)])
+    .map((path) => [...coreFiles, ...websiteComponents, ...components, ...hooks, ...utils].find((file) => file.path === path)!)
     .filter(Boolean);
 
-  const strategy = multiScreen
+  const strategy = plannedRoutePages.length > 0 || multiScreen
     ? "modular-multi-screen"
     : blueprint.length <= 2
       ? "single-screen"
@@ -620,8 +646,9 @@ function buildBlueprint(options: {
     architecture: {
       strategy,
       appShell: appFile.path,
-      pages: needsPageSplit ? [pageFile] : [],
-      components,
+      pages: websitePageFiles.length ? websitePageFiles : needsPageSplit ? [pageFile] : [],
+      routes: websitePages.map((page) => ({ path: page.path, pageId: page.id, template: page.template })),
+      components: [...websiteComponents, ...components],
       hooks,
       contexts: [],
       utils,
@@ -669,7 +696,8 @@ export function createImplementationPlan({
   const entities = extractEntities(contextText);
   const clarifications = identifyClarifications(latestPrompt, signals, hasExistingProject);
   const assumptions = inferAssumptions(latestPrompt, signals, hasExistingProject, clarifications);
-  const { architecture, blueprint } = buildBlueprint({ category, complexity: normalizedComplexity, signals, entities, isExisting: hasExistingProject, existingFiles, reqs: requirements, prompt: contextText });
+  const websitePages = hasExistingProject ? [] : planWebsitePages(contextText, requirements, category);
+  const { architecture, blueprint } = buildBlueprint({ category, complexity: normalizedComplexity, signals, entities, isExisting: hasExistingProject, existingFiles, reqs: requirements, prompt: contextText, websitePages });
   architecture.existingDependencies = existingDependencies;
   const trace = createTrace(requirements, blueprint, hasExistingProject);
   const requirementIds = trace.map((item) => item.id);
@@ -722,7 +750,8 @@ export function createImplementationPlan({
     functionalFeatures: requirements.slice(0, 12),
     workflows,
     screens,
-    navigation: screens.length > 1 ? screens.map((screen) => screen.name) : ["Single-screen flow"],
+    pages: websitePages,
+    navigation: websitePages.length > 1 ? websitePages.filter((page) => page.path !== "*").map((page) => page.name) : screens.length > 1 ? screens.map((screen) => screen.name) : ["Single-screen flow"],
     reusableComponents: architecture.components,
     domainEntities: entities,
     dataRelationships: entities.flatMap((entity) => entity.relationships).slice(0, 8),
