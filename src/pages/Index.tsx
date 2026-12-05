@@ -56,7 +56,7 @@ import { mergeProjectMessages } from "@/lib/projects/projectWriteCoordinator";
 import { APPIGEN_PRODUCT_CAPABILITIES, APPIGEN_PRODUCT_IDENTITY, classifyAssistantIntent, formatRecallContext, rankMemoryMessages, resolveProjectReference } from "@/lib/projects/assistantAwareness";
 import { formatProjectKnowledgeContext, formatUserMemoryContext, loadOwnedProjectCandidates, loadProductKnowledge, loadProjectKnowledge, loadSafeAccountSettings, loadUserMemories, searchHistoricalMessages, selectRelevantUserMemories } from "@/lib/projects/memoryRepository";
 import {
-  startSemanticMemoryBackgroundIndexing,
+
   indexPendingSemanticMemoryMessages,
   cancelSemanticMemoryIndexing,
 } from "@/lib/projects/semanticMemory";
@@ -180,17 +180,11 @@ const Index = () => {
     const indexPending = () => {
       if (!active) return;
 
-      void indexPendingSemanticMemoryMessages(userId, 8).catch((error) => {
+      void indexPendingSemanticMemoryMessages(userId, 1).catch((error) => {
         console.warn("AppiGen automatic semantic indexing failed:", error);
       });
     };
 
-    // Index all existing historical messages in the background.
-    void startSemanticMemoryBackgroundIndexing(userId).catch((error) => {
-      if (active) {
-        console.warn("AppiGen historical memory backfill failed:", error);
-      }
-    });
 
     // Automatically index messages added or updated later.
     const channel = supabase
