@@ -2389,8 +2389,8 @@ Deno.serve(async (req) => {
           content: turn.content as string,
         })),
       24,
-      48000,
-      6000,
+      8000,
+      2000,
     )
   : [];
 
