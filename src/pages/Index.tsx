@@ -2057,15 +2057,16 @@ if (session?.user?.id) {
   }
 
 if (shouldLoadArchivedConversation || assistantCategory === "conversation_recall") {
-  try {
-      const historical = rankMemoryMessages(
-        recallPrompt,
-        await searchHistoricalMessages(userId, recallPrompt, null, 12),
-        8,
-      );
-      indexedRecallFound = historical.length > 0;
-      memoryContextParts.push(formatRecallContext(historical));
+    if (!["general_conversation", "general_knowledge", "programming_help"].includes(assistantCategory)) {
+    try {
+      const userMemories = selectRelevantUserMemories(trimmed, await loadUserMemories(userId, 100), 12);
+      if (userMemories.length) memoryContextParts.push(formatUserMemoryContext(userMemories));
     } catch (error) {
+      console.warn("Long-term user memory retrieval failed; continuing with current chat:", error);
+      memoryContextParts.push("Long-term memory retrieval was unavailable for this message. Do not claim that a memory was retrieved.");
+    }
+  }
+  catch (error) {
       console.warn("Indexed conversation recall failed; using the legacy archive fallback:", error);
     }
   }
