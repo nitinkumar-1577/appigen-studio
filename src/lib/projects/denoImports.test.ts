@@ -34,6 +34,7 @@ describe("Deno-compatible project planner imports", () => {
     expect(worker).toContain('from "../_shared/memoryJobPolicy.ts"');
     expect(worker).toContain("shouldRetryMemoryJob(job.attempts, job.max_attempts)");
     expect(worker).toContain("formatMemoryJobError(error)");
+      expect(worker).toContain("classifyMemoryJobFailureResult,");
 expect(worker).toContain("classifyMemoryJobFailureResult(failed, failError)");
 expect(worker).toContain('failureResult === "rpc_error"');
 expect(worker).toContain('failureResult === "lease_lost"');
