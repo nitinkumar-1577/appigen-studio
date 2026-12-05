@@ -167,7 +167,38 @@ async function indexProject(job: Json, userId: string, projectId: string | null)
   }, { onConflict: "user_id,project_id" });
   if (saveError) throw saveError;
 }
+async function refreshProductKnowledgeJob(payload: Json) {
+  const productKey = string(payload.product_key);
+  const version = string(payload.version);
+  const content = string(payload.content);
+  const sourceHash = string(payload.source_hash);
+  const sourcePaths = payload.source_paths;
 
+  if (!productKey || !version || !content) {
+    throw new Error("Product knowledge refresh payload is incomplete.");
+  }
+
+  if (!Array.isArray(sourcePaths) || !sourcePaths.every((path) => typeof path === "string")) {
+    throw new Error("Product knowledge source paths must be an array of strings.");
+  }
+
+  if (!/^[0-9a-f]{64}$/i.test(sourceHash)) {
+    throw new Error("Product knowledge source hash is invalid.");
+  }
+
+  const { data, error } = await supabase.rpc("publish_appigen_product_knowledge", {
+    p_product_key: productKey,
+    p_version: version,
+    p_content: content,
+    p_source_paths: sourcePaths,
+    p_source_hash: sourceHash,
+  });
+
+  if (error) throw error;
+  if (typeof data !== "string") {
+    throw new Error("Product knowledge publish did not return an id.");
+  }
+}
 async function processMemoryJob(job: Json) {
   const userId = string(job.user_id);
   const projectId = typeof job.project_id === "string" ? job.project_id : null;
