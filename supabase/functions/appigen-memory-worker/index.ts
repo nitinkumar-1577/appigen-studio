@@ -1,6 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 import { buildProjectInventory, normalizeIndexedMessages, summarizeConversation, extractExplicitPreferences } from "../_shared/memoryIndex.ts";
-import { shouldRetryMemoryJob, formatMemoryJobError } from "../_shared/memoryJobPolicy.ts";
+import {
+  shouldRetryMemoryJob,
+  formatMemoryJobError,
+  classifyMemoryJobFailureResult,
+} from "../_shared/memoryJobPolicy.ts";
 type Json = Record<string, unknown>;
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
