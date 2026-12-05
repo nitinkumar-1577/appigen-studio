@@ -1684,8 +1684,7 @@ const unsubscribeSession = subscribeToStudioSession(
     if (!hasUnsyncedChanges) return;
     let disposed = false;
     const timeout = window.setTimeout(() => {
-      void persistProject({ projectId, userId: session.user.id, title: projectTitle, prompt, code: lastCode, messages, expectedUpdatedAt: projectUpdatedAt ?? undefined })
-        .then(async (savedId) => {
+void persistProject({ projectId, userId: session.user.id, title: projectTitle, prompt, code: lastCode, messages, expectedUpdatedAt: projectUpdatedAt ?? undefined, baseTitle: lastSyncedTitleRef.current, basePrompt: lastSyncedPromptRef.current, baseCode: lastSyncedCode })        .then(async (savedId) => {
           if (disposed || savedId !== projectId) return;
           const authoritative = await loadProject(savedId, session.user.id);
           if (disposed) return;
