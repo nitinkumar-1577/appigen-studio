@@ -1102,6 +1102,7 @@ type ConversationIntentResult = {
   shouldBuild: boolean;
   isQuestion: boolean;
   needsClarification: boolean;
+  needsArchiveRecall: boolean;
   resolvedPrompt: string;
   confidence: number;
   reason: string;
