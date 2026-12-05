@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 import { buildProjectInventory, normalizeIndexedMessages, summarizeConversation, extractExplicitPreferences } from "../_shared/memoryIndex.ts";
-
+import { shouldRetryMemoryJob, formatMemoryJobError } from "../_shared/memoryJobPolicy.ts";
 type Json = Record<string, unknown>;
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -251,9 +251,14 @@ Deno.serve(async (req: Request) => {
     if (completed !== true) return respond({ ok: false, job_id: jobId, error: "Memory job lease expired before completion." }, 409);
     return respond({ ok: true, job_id: jobId, status: "completed" });
   } catch (error) {
-    const message = (error instanceof Error ? error.message : String(error)).slice(0, 1200);
-    const retry = Number(job.attempts ?? 0) < Number(job.max_attempts ?? 5);
-    await supabase.rpc("fail_appigen_memory_job", { p_job_id: jobId, p_lease_token: leaseToken, p_error: message, p_retry: retry });
+   const message = formatMemoryJobError(error);
+const retry = shouldRetryMemoryJob(job.attempts, job.max_attempts);
+await supabase.rpc("fail_appigen_memory_job", {
+  p_job_id: jobId,
+  p_lease_token: leaseToken,
+  p_error: message,
+  p_retry: retry,
+});
     return respond({ ok: false, job_id: jobId, status: retry ? "retrying" : "failed", error: message }, 500);
   }
 });
