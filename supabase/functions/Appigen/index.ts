@@ -2021,16 +2021,7 @@ webSearchMessage?: string;
   extraContext?.awarenessText,
 ].filter(Boolean).join("\n\n");
 
-const conversationHistoryBlock = selectConversationHistory(
-  conversation,
-  200,
-  48000,
-  6000,
-)
-  .map((turn) =>
-    `${turn.role === "user" ? "USER" : "APPIGEN"}: ${turn.content}`
-  )
-  .join("\n\n");
+
        
 
       const messages = [
@@ -2046,9 +2037,7 @@ ${responseRegenerationInstruction(extraContext?.responseRegeneration === true)}
 ${extraContext?.conversationUnderstanding
   ? `CONVERSATION UNDERSTANDING (AI interpretation; use as a hypothesis, not unquestionable truth):\n${extraContext.conversationUnderstanding}\n`
   : ""}
-  ${conversationHistoryBlock
-  ? `AUTHORITATIVE RECENT CONVERSATION HISTORY:\n${conversationHistoryBlock}\nUse this actual transcript to answer questions about earlier messages. Never claim that no earlier conversation exists when relevant messages are present.\n`
-  : ""}
+
   ARCHIVE RECALL SAFETY:
 - ARCHIVE_RECALL status describes only the account-wide previous-chat archive search. It does not describe the current conversation.
 - Always inspect the supplied recent conversation history before deciding that information is unavailable.
@@ -2457,9 +2446,9 @@ Deno.serve(async (req) => {
           role: turn.role as "user" | "assistant",
           content: turn.content as string,
         })),
-      200,
-      48000,
-      6000,
+         40,
+       12000,
+       3000,
     )
   : [];
       const projectCode = typeof body.code === "string" ? body.code : "";
