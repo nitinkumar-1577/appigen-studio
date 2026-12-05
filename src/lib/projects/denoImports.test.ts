@@ -43,4 +43,27 @@ describe("Deno-compatible project planner imports", () => {
     expect(policy).toContain("export function shouldRetryMemoryJob");
     expect(policy).toContain("export function formatMemoryJobError");
   });
+    it("preserves all memory worker routes and lease-fenced job handling", () => {
+    const worker = readFileSync(
+      resolve(process.cwd(), "supabase/functions/appigen-memory-worker/index.ts"),
+      "utf8",
+    );
+
+    for (const jobType of [
+      "index_project",
+      "index_conversation",
+      "summarize_conversation",
+      "extract_user_memories",
+      "refresh_product_knowledge",
+    ]) {
+      expect(worker).toContain(`jobType === "${jobType}"`);
+    }
+
+    expect(worker).toContain("Product knowledge refresh jobs must be system-owned.");
+    expect(worker).toContain("eq(\"user_id\", userId)");
+    expect(worker).toContain("claim_appigen_memory_job");
+    expect(worker).toContain("complete_appigen_memory_job");
+    expect(worker).toContain("fail_appigen_memory_job");
+    expect(worker).toContain("p_lease_token: leaseToken");
+  });
 });
