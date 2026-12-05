@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-  branches: [main, feature/step5-semantic-memory, feature/step6-product-knowledge-refresh]
+    branches: [main, feature/step5-semantic-memory, feature/step6-product-knowledge-refresh]
   workflow_dispatch:
 permissions:
   contents: read
