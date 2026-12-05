@@ -724,7 +724,7 @@ export const PromptPanel = ({
 }: PromptPanelProps) => {
   const [recording, setRecording] = useState(false);
   const [ideaIndex, setIdeaIndex] = useState(0);
-  const [animatedPlaceholder, setAnimatedPlaceholder] = useState("");
+
 
  const isBuildThinking =
   isBuilding &&
@@ -1380,11 +1380,11 @@ export const PromptPanel = ({
        
           rows={2}
           aria-label={hasCode ? "Describe a change to this project" : "Describe the app to build"}
-          placeholder={
-            hasCode
-              ? "Describe a change to this project…"
-              : animatedPlaceholder || "Describe the app you want to build…"
-          }
+placeholder={
+  hasCode
+    ? "Describe a change to this project…"
+    : "Describe the app you want to build…"
+}
           className="max-h-32 min-h-[60px] w-full resize-y rounded-xl border border-primary/40 bg-background/30 px-3 py-2 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground shadow-[0_0_18px_hsl(var(--primary)/0.10)] focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
         />
 
