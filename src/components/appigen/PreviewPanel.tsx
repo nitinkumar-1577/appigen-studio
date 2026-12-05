@@ -288,13 +288,12 @@ export const PreviewPanel = ({
     setEditorContent(currentFile?.content || "");
     setDirty(false);
   }, [currentFile, explorerCode]);
-
-  // Reset preview state whenever the document or build changes.
-  useEffect(() => {
-    setPreviewError(null);
-    setPreviewReady(false);
-    thumbnailCapturedRef.current = false;
-  }, [doc, isBuilding]);
+// Reset preview state only when the preview document changes.
+useEffect(() => {
+  setPreviewError(null);
+  setPreviewReady(false);
+  thumbnailCapturedRef.current = false;
+}, [doc]);
 
   // Listen for preview runtime messages.
   useEffect(() => {
