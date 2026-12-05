@@ -229,7 +229,7 @@ export async function indexPendingSemanticMemoryMessages(
   if (indexingPromise) return indexingPromise;
 
   indexingCancelled = false;
-
+  backgroundIndexingCancelled = false;
   const safeBatchCount = Math.max(1, Math.min(maxBatches, 8));
 
   indexingPromise = (async () => {
@@ -317,8 +317,12 @@ export async function indexPendingSemanticMemoryMessages(
 
       return savedCount;
     } catch (error) {
-      if (isAbortError(error) || signal?.aborted || indexingCancelled) {
-        reportProgress({
+if (
+  isAbortError(error) ||
+  signal?.aborted ||
+  indexingCancelled ||
+  backgroundIndexingCancelled
+) {        reportProgress({
           status: "cancelled",
           message: "Semantic indexing was stopped.",
           completed: savedCount,
