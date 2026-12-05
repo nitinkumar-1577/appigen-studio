@@ -2260,7 +2260,7 @@ setSidebarOverlayOpen(false);
                           <PreviewPanel
                             isBuilding={isBuilding}
                             doc={doc}
-                            code={lastCode}
+                            code={previewSource}
                             workingCode={workingCode}
                             baseCode={changeBaseCode}
                             versions={versions}
