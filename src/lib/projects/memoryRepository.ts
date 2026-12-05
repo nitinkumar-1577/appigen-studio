@@ -1,11 +1,15 @@
 import { supabase } from "@/integrations/supabase/client";
 import { asAppigenRuntimeClient, type AppigenRuntimeDatabase } from "@/lib/backend/types";
 import type { MemorySearchResult, ProjectCandidate } from "./assistantAwareness";
-
+import {
+  indexPendingSemanticMemoryMessages,
+  searchSemanticHistoricalMessages,
+} from "./semanticMemory";
 const db = asAppigenRuntimeClient(supabase);
 export type UserMemory = AppigenRuntimeDatabase["public"]["Tables"]["appigen_user_memories"]["Row"];
 type ProjectKnowledge = AppigenRuntimeDatabase["public"]["Tables"]["appigen_project_knowledge"]["Row"];
 type ProductKnowledge = AppigenRuntimeDatabase["public"]["Tables"]["appigen_product_knowledge"]["Row"];
+
 
 export async function searchHistoricalMessages(
   userId: string,
@@ -14,13 +18,20 @@ export async function searchHistoricalMessages(
   limit = 8,
 ): Promise<MemorySearchResult[]> {
   if (!userId || !query.trim()) return [];
+
+  const safeLimit = Math.max(1, Math.min(limit, 20));
+  const normalizedQuery = query.trim().slice(0, 500);
+
+  // Existing keyword search remains the reliable fallback.
   const { data, error } = await db.rpc("search_appigen_memory_messages", {
-    p_query: query.trim().slice(0, 500),
+    p_query: normalizedQuery,
     p_project_id: projectId,
-    p_limit: Math.max(1, Math.min(limit, 20)),
+    p_limit: safeLimit,
   });
+
   if (error) throw error;
-  return (data ?? []).map((item) => ({
+
+  const keywordResults: MemorySearchResult[] = (data ?? []).map((item) => ({
     id: item.id,
     projectId: item.project_id,
     conversationKey: item.conversation_key,
@@ -30,6 +41,41 @@ export async function searchHistoricalMessages(
     sourceMessageId: item.source_message_id,
     relevance: item.relevance,
   }));
+
+  // Semantic search is optional: failures must never disable keyword search.
+  let semanticResults: MemorySearchResult[] = [];
+
+  try {
+        await indexPendingSemanticMemoryMessages(userId, 1);
+    semanticResults = await searchSemanticHistoricalMessages(
+      userId,
+      normalizedQuery,
+      projectId,
+      safeLimit,
+    );
+  } catch (semanticError) {
+    console.warn(
+      "AppiGen semantic memory unavailable; using keyword results.",
+      semanticError,
+    );
+  }
+
+  // Merge both sources and avoid duplicate messages.
+  const merged = new Map<string, MemorySearchResult>();
+
+  for (const item of keywordResults) {
+    merged.set(item.id, item);
+  }
+
+  for (const item of semanticResults) {
+    const existing = merged.get(item.id);
+
+    if (!existing || item.relevance > existing.relevance) {
+      merged.set(item.id, item);
+    }
+  }
+
+  return [...merged.values()];
 }
 
 export async function loadUserMemories(userId: string, limit = 40): Promise<UserMemory[]> {

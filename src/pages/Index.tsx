@@ -48,13 +48,18 @@ import {
   type BuildActivity,
   type BuildActivityEvent,
 } from "@/lib/projects/conversationActivity";
+import { SemanticMemoryProgressPanel } from "@/components/appigen/SemanticMemoryProgressPanel";
 import { attemptsForIssue, buildQualityState, canAttemptRepair, createRepairAttempt, emptyQualityState, finalizeRepairAttempt, MAX_REPAIR_ATTEMPTS_PER_ISSUE, mergeRuntimeError, normalizeReviewFindings, type CheckStatus, type QualityState, type RepairAttempt, type RuntimeIssue } from "@/lib/projects/qualityEngine";
 import { hasGeneratedAppSource, hasMeaningfulStudioWork, initialMobileTabForSavedProject, resolveWorkspacePreviewState } from "@/lib/projects/workspaceState";
 import { DEFAULT_SPLIT_RATIO, getWorkspaceCreateId, resolveStoredSplitRatio, shouldMountMyAppsPage, shouldRestoreActiveBuild } from "@/lib/projects/workspaceNavigation";
 import { mergeProjectMessages } from "@/lib/projects/projectWriteCoordinator";
 import { APPIGEN_PRODUCT_CAPABILITIES, APPIGEN_PRODUCT_IDENTITY, classifyAssistantIntent, formatRecallContext, rankMemoryMessages, resolveProjectReference } from "@/lib/projects/assistantAwareness";
 import { formatProjectKnowledgeContext, formatUserMemoryContext, loadOwnedProjectCandidates, loadProductKnowledge, loadProjectKnowledge, loadSafeAccountSettings, loadUserMemories, searchHistoricalMessages, selectRelevantUserMemories } from "@/lib/projects/memoryRepository";
-
+import {
+  startSemanticMemoryBackgroundIndexing,
+  indexPendingSemanticMemoryMessages,
+  cancelSemanticMemoryIndexing,
+} from "@/lib/projects/semanticMemory";
 const SPLIT_STORAGE_KEY = "appigen.studio.split.v1";
 const appigenSupabase = asAppigenRuntimeClient(supabase);
 const openProjectRequests = new Map<string, Promise<void>>();
@@ -165,6 +170,53 @@ const suggestProjectTitle = (promptText: string) => {
 
 const Index = () => {
   const { user, session, authReady, recoveryPending, clearRecoveryPending, addNotification } = useApp();
+    useEffect(() => {
+    const userId = authReady ? session?.user.id : null;
+
+    if (!userId) return;
+
+    let active = true;
+
+    const indexPending = () => {
+      if (!active) return;
+
+      void indexPendingSemanticMemoryMessages(userId, 8).catch((error) => {
+        console.warn("AppiGen automatic semantic indexing failed:", error);
+      });
+    };
+
+    // Index all existing historical messages in the background.
+    void startSemanticMemoryBackgroundIndexing(userId).catch((error) => {
+      if (active) {
+        console.warn("AppiGen historical memory backfill failed:", error);
+      }
+    });
+
+    // Automatically index messages added or updated later.
+    const channel = supabase
+      .channel(`semantic-memory-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "appigen_memory_messages",
+          filter: `user_id=eq.${userId}`,
+        },
+        () => indexPending(),
+      )
+      .subscribe();
+
+    // Fallback in case realtime events are missed.
+    const intervalId = window.setInterval(indexPending, 60000);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      void supabase.removeChannel(channel);
+      cancelSemanticMemoryIndexing();
+    };
+  }, [authReady, session?.user.id]);
   const [initialState] = useState(createInitialStudioState);
   const [isBuilding, setIsBuilding] = useState(false);
   const [isChatThinking, setIsChatThinking] = useState(false);
@@ -5370,7 +5422,7 @@ onOpenProject={openSavedProject}
           </main>
         </div>
       </div>
-
+      <SemanticMemoryProgressPanel />
       <AuthModal
         open={authOpen}
         recoveryPending={recoveryPending}
