@@ -204,17 +204,28 @@ async function processMemoryJob(job: Json) {
   const projectId = typeof job.project_id === "string" ? job.project_id : null;
   const payload = asRecord(job.payload);
   const jobType = string(job.job_type);
+
+  if (jobType === "refresh_product_knowledge") {
+    if (userId) {
+      throw new Error("Product knowledge refresh jobs must be system-owned.");
+    }
+    return await refreshProductKnowledgeJob(payload);
+  }
+
   if (!userId) throw new Error("Memory job is missing its owner.");
-  if (jobType === "index_project") return await indexProject(job, userId, projectId);
- if (jobType === "index_conversation") {
-  return await indexConversation(job, userId, projectId, payload);
-}
-if (jobType === "summarize_conversation") {
-  return await summarizeConversationJob(job, userId, projectId, payload);
-}
-if (jobType === "extract_user_memories") {
-  return await extractUserMemoriesJob(job, userId, projectId, payload);
-}
+
+  if (jobType === "index_project") {
+    return await indexProject(job, userId, projectId);
+  }
+  if (jobType === "index_conversation") {
+    return await indexConversation(job, userId, projectId, payload);
+  }
+  if (jobType === "summarize_conversation") {
+    return await summarizeConversationJob(job, userId, projectId, payload);
+  }
+  if (jobType === "extract_user_memories") {
+    return await extractUserMemoriesJob(job, userId, projectId, payload);
+  }
 
   throw new Error(`Unsupported memory job type: ${jobType}`);
 }
