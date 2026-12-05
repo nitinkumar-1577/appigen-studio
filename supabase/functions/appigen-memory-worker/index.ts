@@ -266,8 +266,9 @@ const { data: failed, error: failError } = await supabase.rpc(
     p_retry: retry,
   },
 );
+const failureResult = classifyMemoryJobFailureResult(failed, failError);
 
-if (failError) {
+if (failureResult === "rpc_error") {
   return respond({
     ok: false,
     job_id: jobId,
@@ -276,7 +277,7 @@ if (failError) {
   }, 500);
 }
 
-if (failed !== true) {
+if (failureResult === "lease_lost") {
   return respond({
     ok: false,
     job_id: jobId,
@@ -284,7 +285,6 @@ if (failed !== true) {
     error: message,
   }, 409);
 }
-
 return respond({
   ok: false,
   job_id: jobId,
