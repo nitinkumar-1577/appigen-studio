@@ -1,4 +1,4 @@
-export type ResponseLanguage = "en" | "hi" | "hinglish";
+export type ResponseLanguage = "en" | "hi" | "hinglish" | "auto";
 export type ConversationIntent =
   | "general_conversation"
   | "question"
@@ -157,13 +157,12 @@ export function detectResponseLanguage(
 
     if (previousLanguage) return previousLanguage;
   }
-
-  return "en";}
-
+return "auto";
+}
 export function responseLanguageInstruction(language: ResponseLanguage): string {
   if (language === "hi") return "Respond in Hindi using Devanagari script. Do not switch to English or Roman Hindi unless quoting user text/code.";
   if (language === "hinglish") return "Respond in Hinglish/Roman Hindi (Hindi written in English/Latin letters), matching the user's script. Do not convert the response to Devanagari Hindi.";
-  return "Respond in English, matching the user's language.";
+return "Detect the language and writing script of the user's latest message. Respond naturally in that same language and script. Support any language; do not default to English. Preserve technical terms and code where appropriate.";
 }
 
 export function normalizeHinglishRecallPrompt(
