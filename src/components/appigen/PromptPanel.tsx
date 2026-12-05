@@ -794,7 +794,7 @@ export const PromptPanel = ({
 
         if (charIndex >= idea.length) {
           deleting = true;
-          timer = window.setTimeout(type, 1100);
+          timer = window.setTimeout(type, 32);
           return;
         }
       } else {
