@@ -39,5 +39,10 @@ describe("memory job retry policy", () => {
   expect(classifyMemoryJobFailureResult(true, null)).toBe("recorded");
   expect(classifyMemoryJobFailureResult(false, null)).toBe("lease_lost");
   expect(classifyMemoryJobFailureResult(null, new Error("database error"))).toBe("rpc_error");
+    expect(
+  classifyMemoryJobFailureResult(true, new Error("database error")),
+).toBe("rpc_error");
+
+expect(classifyMemoryJobFailureResult(undefined, null)).toBe("lease_lost");
 });
 });
