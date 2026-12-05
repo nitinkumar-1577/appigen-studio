@@ -763,7 +763,8 @@ export const PromptPanel = ({
 
   // Animated Lovable-style placeholder suggestions.
   // Smooth animated placeholder suggestions.
-  // Smooth, fast typewriter animation without React re-renders.
+
+  // Smooth typewriter animation stays in sync with the visible Try ideas.
   useEffect(() => {
     const textarea = promptRef.current;
     if (!textarea) return;
@@ -777,13 +778,15 @@ export const PromptPanel = ({
       return;
     }
 
-    let ideaIndex = 0;
+    let currentIdeaIndex = 0;
     let charIndex = 0;
     let deleting = false;
     let timer: number;
 
+    setIdeaIndex(0);
+
     const type = () => {
-      const idea = PROMPT_IDEAS[ideaIndex];
+      const idea = PROMPT_IDEAS[currentIdeaIndex];
 
       if (!deleting) {
         charIndex++;
@@ -791,7 +794,7 @@ export const PromptPanel = ({
 
         if (charIndex >= idea.length) {
           deleting = true;
-          timer = window.setTimeout(type, 1300);
+          timer = window.setTimeout(type, 1100);
           return;
         }
       } else {
@@ -800,7 +803,8 @@ export const PromptPanel = ({
 
         if (charIndex <= 0) {
           deleting = false;
-          ideaIndex = (ideaIndex + 1) % PROMPT_IDEAS.length;
+          currentIdeaIndex = (currentIdeaIndex + 1) % PROMPT_IDEAS.length;
+          setIdeaIndex(currentIdeaIndex);
         }
       }
 
@@ -815,6 +819,7 @@ export const PromptPanel = ({
       textarea.placeholder = defaultPlaceholder;
     };
   }, [hasCode, prompt, isBuilding]);
+
   useEffect(
     () => () => {
       recRef.current?.abort?.();
@@ -1354,7 +1359,15 @@ export const PromptPanel = ({
                   focusPrompt();
             }}
                 
-                className="max-w-[46%] truncate rounded-full border border-border/70 bg-secondary/40 px-2.5 py-1 text-[10px] text-muted-foreground transition hover:border-primary/50 hover:text-primary"
+             
+  aria-current={offset === 0 ? "true" : undefined}
+  className={cn(
+    "max-w-[46%] truncate rounded-full border px-2.5 py-1 text-[10px] transition",
+    offset === 0
+      ? "border-primary/60 bg-primary/10 font-medium text-primary"
+      : "border-border/70 bg-secondary/40 text-muted-foreground hover:border-primary/50 hover:text-primary",
+  )}
+
               >
                 {shortIdea}
               </button>
