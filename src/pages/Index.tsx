@@ -397,8 +397,7 @@ useEffect(() => {
   if (previewSource === lastCode) return;
 
   setDoc(buildDocFromPrompt(prompt, previewSource));
- [isGeneratingApp, previewSource, prompt, lastCode]);
- [isGeneratingApp, previewSource, prompt, lastCode]);
+}, [isGeneratingApp, previewSource, prompt, lastCode]);
   const showPreview = savedProjectPreviewState.showPreview;
 const hasAppWorkspace = hasGeneratedAppCode || isGeneratingApp;
 
