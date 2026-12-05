@@ -372,7 +372,17 @@ it("keeps response regeneration in chat-only mode", () => {
     expect(providerFallbackOrder({ groqKey: "groq", nvidiaKey: "nvidia", geminiKey: "gemini" }, "groq"))
       .toEqual(["groq", "nvidia", "gemini"]);
   });
+it("reads and sanitizes NVIDIA-style provider error details", () => {
+  const metadata = providerErrorMetadata(JSON.stringify({
+    type: "about:blank",
+    title: "Gone",
+    status: 410,
+    detail: "The requested model endpoint is no longer available",
+  }));
 
+  expect(metadata).toContain("provider_message=The requested model endpoint is no longer available");
+  expect(metadata).toContain("response_keys=type,title,status,detail");
+});
   it("includes relative import dependencies in large-project context", () => {
     const files = [
       "// FILE: src/App.tsx\nimport Shell from './components/Shell';\nexport default Shell;",
