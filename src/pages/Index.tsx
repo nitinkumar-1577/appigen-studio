@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ImperativePanelGroupHandle } from "react-resizable-panels";
 import { Sidebar, type ViewKey } from "@/components/appigen/Sidebar";
 import { PromptPanel } from "@/components/appigen/PromptPanel";
@@ -258,6 +258,17 @@ const studioWorkspaceSnapshotRef = useRef<{
   const runtimeIssuesRef = useRef<RuntimeIssue[]>([]);
   const repairAttemptsRefState = useRef<RepairAttempt[]>([]);
   const pendingBuildRef = useRef<{ title: string; provider: string; editMode: boolean; validationSummary: string; changeSummary?: string; memoryNote?: string } | null>(null);
+ const previewSource = useMemo(() => {
+  if (
+    isGeneratingApp &&
+    workingCode?.trim() &&
+    !validateGeneratedCode(workingCode, false)
+  ) {
+    return workingCode;
+  }
+
+  return lastCode;
+}, [isGeneratingApp, workingCode, lastCode]);
   const showPreview = Boolean(lastCode) || isGeneratingApp;
   const promptActivityTimer = useRef<number | undefined>(undefined);
 
