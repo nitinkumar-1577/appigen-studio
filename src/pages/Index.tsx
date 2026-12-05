@@ -269,6 +269,12 @@ const studioWorkspaceSnapshotRef = useRef<{
 
   return lastCode;
 }, [isGeneratingApp, workingCode, lastCode]);
+  useEffect(() => {
+  if (!isGeneratingApp || !previewSource) return;
+  if (previewSource === lastCode) return;
+
+  setDoc(buildDocFromPrompt(prompt, previewSource));
+}, [isGeneratingApp, previewSource, prompt, lastCode]);
   const showPreview = Boolean(lastCode) || isGeneratingApp;
   const promptActivityTimer = useRef<number | undefined>(undefined);
 
