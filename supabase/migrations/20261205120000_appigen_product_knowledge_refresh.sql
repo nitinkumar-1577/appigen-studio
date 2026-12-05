@@ -106,8 +106,8 @@ BEGIN
      OR jsonb_typeof(p_source_paths) <> 'array' THEN
     RAISE EXCEPTION 'Source paths must be a JSON array.';
   END IF;
-
-  IF length(p_source_hash) <> 64
+IF p_source_hash IS NULL
+     OR length(p_source_hash) <> 64
      OR p_source_hash !~ '^[0-9a-fA-F]{64}$' THEN
     RAISE EXCEPTION 'Source hash must be a SHA-256 hex digest.';
   END IF;
