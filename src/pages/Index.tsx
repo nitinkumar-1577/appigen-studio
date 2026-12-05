@@ -2056,7 +2056,8 @@ if (session?.user?.id) {
     memoryContextParts.push("Long-term memory retrieval was unavailable for this message. Do not claim that a memory was retrieved.");
   }
 
-if (true) {    try {
+if (shouldLoadArchivedConversation || assistantCategory === "conversation_recall") {
+  try {
       const historical = rankMemoryMessages(
         recallPrompt,
         await searchHistoricalMessages(userId, recallPrompt, null, 12),
