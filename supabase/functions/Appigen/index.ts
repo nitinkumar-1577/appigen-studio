@@ -601,8 +601,31 @@ async function completeChat(
       }
       throw new ProviderRequestError(provider, undefined, "NETWORK_ERROR", "request could not reach provider");
     }
-    const text = await res.text();
-    clearTimeout(timer);
+let text: string;
+
+try {
+  text = await res.text();
+} catch {
+  clearTimeout(timer);
+
+  if (controller.signal.aborted) {
+    throw new ProviderRequestError(
+      provider,
+      undefined,
+      "TIMEOUT",
+      "provider response exceeded its timeout",
+    );
+  }
+
+  throw new ProviderRequestError(
+    provider,
+    undefined,
+    "NETWORK_ERROR",
+    "provider response body could not be read",
+  );
+}
+
+clearTimeout(timer);
     const responseContentType = res.headers.get("content-type") ?? "";
     if (res.ok) {
       try {
@@ -708,9 +731,18 @@ export function providerErrorMetadata(text: string, apiKey?: string): string {
     const parameter = typeof payload.param === "string"
       ? payload.param
       : typeof nested?.param === "string" ? nested.param : undefined;
-    const rawMessage = typeof payload.message === "string"
-      ? payload.message
-      : typeof nested?.message === "string" ? nested.message : undefined;
+const rawMessage =
+  typeof payload.message === "string"
+    ? payload.message
+    : typeof nested?.message === "string"
+      ? nested.message
+      : typeof payload.detail === "string"
+        ? payload.detail
+        : typeof nested?.detail === "string"
+          ? nested.detail
+          : typeof payload.title === "string"
+            ? payload.title
+            : undefined;
     const redactProviderText = (value?: string) => value
       ?.replaceAll(apiKey || "\0", "[REDACTED]")
       .replace(/(?:gsk_|nvapi-|sk-or-v1-|AIza|sk-)[A-Za-z0-9._-]{10,}/g, "[REDACTED_KEY]")
