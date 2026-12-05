@@ -1061,12 +1061,21 @@ function projectContextBrief(existingCode: string | undefined, prompt: string, b
 
 function responseLanguageContract(body: Record<string, unknown>): string {
   const lang = typeof body.responseLanguage === "string" ? body.responseLanguage : "";
-  if (lang === "hi") return "Response language: Hindi (Devanagari). Reply in Devanagari Hindi; do not convert to Roman script unless quoting user text/code.";
-  if (lang === "hinglish") return "Response language: Hinglish/Roman Hindi. Reply in Hindi written in English/Latin letters (same script style as user); do not convert to Devanagari.";
-  if (lang === "en") return "Response language: English.";
-  return "Response language: match the user's language and script exactly (Hindi Devanagari, Hinglish/Roman Hindi, or English).";
-}
 
+  if (lang === "hi") {
+    return "Respond in Hindi using Devanagari script. Do not switch to English or Roman Hindi unless quoting user text/code.";
+  }
+
+  if (lang === "hinglish") {
+    return "Respond in Hinglish/Roman Hindi, matching the user's script.";
+  }
+
+  if (lang === "en") {
+    return "Respond in English.";
+  }
+
+  return "Detect the language and writing script of the user's latest message. Support all languages worldwide, including languages not explicitly listed here. Respond naturally in the same language and script. If the user switches languages, follow the latest message. If the user mixes languages, naturally match that mix. Do not default to English, Hindi, or any other language. Preserve technical terms, code, and identifiers where appropriate.";
+}
 function modelForTask(configured: string[], preferred: string | undefined, fallback: string, role: "planning" | "coding" | "review" | "chat" | "repair", complexity?: string): string {
   if (preferred && configured.includes(preferred)) return preferred;
   const wantSmart = role === "planning" || role === "review" || complexity === "complex";
