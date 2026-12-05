@@ -69,11 +69,66 @@ function planSummary(plan: Json): string {
   ].filter(Boolean).join("\n\n");
 }
 
+async function getInvokeErrorMessage(error: unknown): Promise<string> {
+  const fallback = error instanceof Error
+    ? error.message
+    : "Appigen stage failed";
+
+  const context = (
+    error && typeof error === "object"
+      ? (error as { context?: unknown }).context
+      : undefined
+  );
+
+  if (!(context instanceof Response)) return fallback;
+
+  let detail = "";
+
+  try {
+    const payload = await context.clone().json() as Record<string, unknown>;
+    const nested = payload.error && typeof payload.error === "object"
+      ? payload.error as Record<string, unknown>
+      : undefined;
+
+    const candidate = [
+      typeof payload.error === "string" ? payload.error : undefined,
+      typeof payload.message === "string" ? payload.message : undefined,
+      typeof nested?.message === "string" ? nested.message : undefined,
+      typeof payload.detail === "string" ? payload.detail : undefined,
+    ].find(Boolean);
+
+    detail = candidate ?? "";
+  } catch {
+    try {
+      detail = (await context.clone().text()).slice(0, 1000);
+    } catch {
+      detail = "";
+    }
+  }
+
+  const safeDetail = (detail || fallback)
+    .replace(/(?:gsk_|nvapi-|AIza|sk-)[A-Za-z0-9._-]{10,}/g, "[REDACTED_KEY]")
+    .replace(/\b(?:bearer|api[_ -]?key|authorization)\s*[:=]?\s*[^\s,;]+/gi, "[REDACTED_AUTH]")
+    .slice(0, 1200);
+
+  return `Appigen stage failed (HTTP ${context.status}): ${safeDetail}`;
+}
+
 async function invokeAppigen(body: Json): Promise<Json> {
   const { data, error } = await supabase.functions.invoke("Appigen", { body });
-  if (error) throw new Error(error.message || "Appigen stage failed");
-  if (!data || typeof data !== "object") throw new Error("Appigen returned an invalid response");
-  if (typeof (data as Json).error === "string") throw new Error((data as Json).error as string);
+
+  if (error) {
+    throw new Error(await getInvokeErrorMessage(error));
+  }
+
+  if (!data || typeof data !== "object") {
+    throw new Error("Appigen returned an invalid response");
+  }
+
+  if (typeof (data as Json).error === "string") {
+    throw new Error((data as Json).error as string);
+  }
+
   return data as Json;
 }
 
