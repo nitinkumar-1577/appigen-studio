@@ -34,7 +34,9 @@ describe("Deno-compatible project planner imports", () => {
     expect(worker).toContain('from "../_shared/memoryJobPolicy.ts"');
     expect(worker).toContain("shouldRetryMemoryJob(job.attempts, job.max_attempts)");
     expect(worker).toContain("formatMemoryJobError(error)");
-
+expect(worker).toContain("classifyMemoryJobFailureResult(failed, failError)");
+expect(worker).toContain('failureResult === "rpc_error"');
+expect(worker).toContain('failureResult === "lease_lost"');
     const policy = readFileSync(
       resolve(process.cwd(), "supabase/functions/_shared/memoryJobPolicy.ts"),
       "utf8",
@@ -42,6 +44,7 @@ describe("Deno-compatible project planner imports", () => {
 
     expect(policy).toContain("export function shouldRetryMemoryJob");
     expect(policy).toContain("export function formatMemoryJobError");
+      expect(policy).toContain("export function classifyMemoryJobFailureResult");
   });
     it("preserves all memory worker routes and lease-fenced job handling", () => {
     const worker = readFileSync(
