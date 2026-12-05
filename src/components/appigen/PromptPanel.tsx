@@ -763,9 +763,17 @@ export const PromptPanel = ({
 
   // Animated Lovable-style placeholder suggestions.
   // Smooth animated placeholder suggestions.
+  // Smooth, fast typewriter animation without React re-renders.
   useEffect(() => {
+    const textarea = promptRef.current;
+    if (!textarea) return;
+
+    const defaultPlaceholder = hasCode
+      ? "Describe a change to this project…"
+      : "Describe the app you want to build…";
+
     if (hasCode || prompt.trim() || isBuilding) {
-      setAnimatedPlaceholder("");
+      textarea.placeholder = defaultPlaceholder;
       return;
     }
 
@@ -779,16 +787,16 @@ export const PromptPanel = ({
 
       if (!deleting) {
         charIndex++;
-        setAnimatedPlaceholder(idea.slice(0, charIndex));
+        textarea.placeholder = idea.slice(0, charIndex);
 
         if (charIndex >= idea.length) {
           deleting = true;
-          timer = window.setTimeout(type, 1600);
+          timer = window.setTimeout(type, 1300);
           return;
         }
       } else {
         charIndex--;
-        setAnimatedPlaceholder(idea.slice(0, charIndex));
+        textarea.placeholder = idea.slice(0, charIndex);
 
         if (charIndex <= 0) {
           deleting = false;
@@ -796,12 +804,16 @@ export const PromptPanel = ({
         }
       }
 
-      timer = window.setTimeout(type, deleting ? 45 : 65);
+      timer = window.setTimeout(type, 32);
     };
 
-    timer = window.setTimeout(type, 500);
+    textarea.placeholder = "";
+    timer = window.setTimeout(type, 300);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      textarea.placeholder = defaultPlaceholder;
+    };
   }, [hasCode, prompt, isBuilding]);
   useEffect(
     () => () => {
