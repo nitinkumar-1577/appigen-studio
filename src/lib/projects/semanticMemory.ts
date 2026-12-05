@@ -65,7 +65,7 @@ type TransformersModule = {
 let extractorPromise: Promise<Extractor> | null = null;
 let indexingPromise: Promise<number> | null = null;
 let indexingCancelled = false;
-
+let backgroundIndexingCancelled = false;
 function reportProgress(progress: SemanticMemoryProgress): void {
   if (typeof window === "undefined") return;
 
@@ -76,9 +76,12 @@ function reportProgress(progress: SemanticMemoryProgress): void {
     ),
   );
 }
-
 function checkCancelled(signal?: AbortSignal): void {
-  if (indexingCancelled || signal?.aborted) {
+  if (
+    indexingCancelled ||
+    backgroundIndexingCancelled ||
+    signal?.aborted
+  ) {
     throw new DOMException("Semantic indexing cancelled", "AbortError");
   }
 }
@@ -347,8 +350,45 @@ export async function indexPendingSemanticMemoryMessages(
  */
 export function cancelSemanticMemoryIndexing(): void {
   indexingCancelled = true;
+  backgroundIndexingCancelled = true;
 }
+/**
+ * Continues indexing historical messages in batches until no more
+ * pending messages remain. Safe to call again after interruption.
+ */
+export async function startSemanticMemoryBackgroundIndexing(
+  userId: string,
+  onBatchComplete?: (indexed: number) => void,
+): Promise<number> {
+  if (!userId) return 0;
 
+  backgroundIndexingCancelled = false;
+
+  let totalIndexed = 0;
+  const maxPasses = 1000;
+
+  for (let pass = 0; pass < maxPasses; pass++) {
+    if (backgroundIndexingCancelled) break;
+
+    const indexed = await indexPendingSemanticMemoryMessages(
+      userId,
+      8,
+    );
+
+    totalIndexed += indexed;
+    onBatchComplete?.(totalIndexed);
+
+    if (backgroundIndexingCancelled || indexed < 200) {
+      break;
+    }
+
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 250);
+    });
+  }
+
+  return totalIndexed;
+}
 /**
  * Searches only the signed-in user's semantic memory.
  * Keyword fallback is handled by memoryRepository.ts.
