@@ -398,24 +398,7 @@ useEffect(() => {
 
   setDoc(buildDocFromPrompt(prompt, previewSource));
 }, [isGeneratingApp, previewSource, prompt, lastCode]);
-const previewSource = useMemo(() => {
-  if (
-    isGeneratingApp &&
-    workingCode?.trim() &&
-    !validateGeneratedCode(workingCode, false)
-  ) {
-    return workingCode;
-  }
-
-  return lastCode;
-}, [isGeneratingApp, workingCode, lastCode]);
-
-useEffect(() => {
-  if (!isGeneratingApp || !previewSource) return;
-  if (previewSource === lastCode) return;
-
-  setDoc(buildDocFromPrompt(prompt, previewSource));
-}, [isGeneratingApp, previewSource, prompt, lastCode]);
+ [isGeneratingApp, previewSource, prompt, lastCode]);
   const showPreview = savedProjectPreviewState.showPreview;
 const hasAppWorkspace = hasGeneratedAppCode || isGeneratingApp;
 
