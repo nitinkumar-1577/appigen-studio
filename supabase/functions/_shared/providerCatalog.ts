@@ -70,7 +70,7 @@ export const PROVIDER_CATALOG: Record<ProviderName, ProviderConfig> = {
       { id: "nvidia/nemotron-3.5-lightning-30b-a3b", label: "Nemotron 3.5 Lightning 30B", default: true },
       { id: "nvidia/llama-3.1-nemotron-51b-instruct", label: "Nemotron 51B" },
       { id: "nvidia/nemotron-4-340b-instruct", label: "Nemotron 4 340B" },
-      { id: "nvidia/mistral-nemo-minitron-8b-8k-instruct", label: "Mistral Nemo Minitron 8B" },
+ 
     ],
     supportsModelListing: true,
     protocol: "openai",
