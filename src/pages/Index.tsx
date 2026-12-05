@@ -2048,16 +2048,7 @@ const memoryContextParts: string[] = [];
 
 if (session?.user?.id) {
   const userId = session.user.id;
-  try {
-    const userMemories = selectRelevantUserMemories(trimmed, await loadUserMemories(userId, 100), 12);
-    if (userMemories.length) memoryContextParts.push(formatUserMemoryContext(userMemories));
-  } catch (error) {
-    console.warn("Long-term user memory retrieval failed; continuing with current chat:", error);
-    memoryContextParts.push("Long-term memory retrieval was unavailable for this message. Do not claim that a memory was retrieved.");
-  }
-
-if (shouldLoadArchivedConversation || assistantCategory === "conversation_recall") {
-    if (!["general_conversation", "general_knowledge", "programming_help"].includes(assistantCategory)) {
+  if (!["general_conversation", "general_knowledge", "programming_help"].includes(assistantCategory)) {
     try {
       const userMemories = selectRelevantUserMemories(trimmed, await loadUserMemories(userId, 100), 12);
       if (userMemories.length) memoryContextParts.push(formatUserMemoryContext(userMemories));
@@ -2066,7 +2057,17 @@ if (shouldLoadArchivedConversation || assistantCategory === "conversation_recall
       memoryContextParts.push("Long-term memory retrieval was unavailable for this message. Do not claim that a memory was retrieved.");
     }
   }
-  catch (error) {
+
+if (shouldLoadArchivedConversation || assistantCategory === "conversation_recall") {
+  try {
+      const historical = rankMemoryMessages(
+        recallPrompt,
+        await searchHistoricalMessages(userId, recallPrompt, null, 12),
+        8,
+      );
+      indexedRecallFound = historical.length > 0;
+      memoryContextParts.push(formatRecallContext(historical));
+    } catch (error) {
       console.warn("Indexed conversation recall failed; using the legacy archive fallback:", error);
     }
   }
@@ -2303,9 +2304,19 @@ hasExistingProject: Boolean(selectedProjectAtSubmit?.project.code || lastCode), 
       let intent = fallbackIntent;
     let effectivePrompt =recallPrompt;
 let understandingFallbackUsed = false;
-    let conversationUnderstandingText = "";
-    try {
-      const { data, error } = await supabase.functions.invoke("Appigen", {
+let conversationUnderstandingText = "";
+
+const canUseLocalChatFastPath =
+  ["general_conversation", "general_knowledge", "programming_help"].includes(assistantCategory) &&
+  fallbackIntent.confidence >= 0.8 &&
+  !fallbackIntent.shouldBuild &&
+  !fallbackIntent.needsClarification;
+
+if (canUseLocalChatFastPath) {
+  intent = fallbackIntent;
+  conversationUnderstandingText = `Fast chat path: locally classified as ${fallbackIntent.intent}; no build was requested.`;
+} else try {
+  const { data, error } = await supabase.functions.invoke("Appigen", {
         body: {
           mode: "understand",
           provider: generationSettings.provider,
