@@ -762,8 +762,9 @@ export const PromptPanel = ({
   }, [isBuilding]);
 
   // Animated Lovable-style placeholder suggestions.
+  // Smooth animated placeholder suggestions.
   useEffect(() => {
- if (hasCode || prompt.trim() || isBuilding || messages.length > 0) {
+    if (hasCode || prompt.trim() || isBuilding) {
       setAnimatedPlaceholder("");
       return;
     }
@@ -795,13 +796,13 @@ export const PromptPanel = ({
         }
       }
 
-      timer = window.setTimeout(type, deleting ? 25 : 45);
+      timer = window.setTimeout(type, deleting ? 45 : 65);
     };
 
     timer = window.setTimeout(type, 500);
 
     return () => window.clearTimeout(timer);
-}, [hasCode, prompt, isBuilding, messages.length]);
+  }, [hasCode, prompt, isBuilding]);
   useEffect(
     () => () => {
       recRef.current?.abort?.();
