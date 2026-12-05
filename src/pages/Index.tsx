@@ -1008,11 +1008,27 @@ const navigateView = (next: ViewKey) => {
       await snapshotCode(started.beforeCode, `Before ${source} repair attempt ${attemptNo}: ${issue}`);
       const finalized = finalizeRepairAttempt(started, { success: true, afterCode: repairedCode, projectKey, prompt, reason: `Repair (${source}): ${issue}` });
       repairAttemptsRefState.current = repairAttemptsRefState.current.map((a) => a.id === started.id ? finalized : a);
-      setLastCode(repairedCode);
-      setWorkingCode(repairedCode);
-      setDoc(buildDocFromPrompt(prompt, repairedCode));
-      // re-run relevant checks after repair (static/validation/preview signals available)
-      refreshQuality({ code: repairedCode, repairAttempts: repairAttemptsRefState.current, runtimeErrors: runtimeIssuesRef.current });
+setLastCode(repairedCode);
+setWorkingCode(repairedCode);
+setDoc(buildDocFromPrompt(prompt, repairedCode));
+
+if (source === "preview" || source === "auto") {
+  runtimeIssuesRef.current = [];
+  setPreviewRuntime({ status: "pending" });
+  refreshQuality({
+    code: repairedCode,
+    repairAttempts: repairAttemptsRefState.current,
+    runtimeErrors: [],
+    previewStatus: "pending",
+    previewSummary: "Repair applied. Waiting for live preview verification.",
+  });
+} else {
+  refreshQuality({
+    code: repairedCode,
+    repairAttempts: repairAttemptsRefState.current,
+    runtimeErrors: runtimeIssuesRef.current,
+  });
+}
       toast({ title: "Repair applied", description: `Attempt ${attemptNo}/${MAX_REPAIR_ATTEMPTS_PER_ISSUE} updated ${changed.length ? changed.join(", ") : "project"} (validated).` });
       return { ok: true as const, changedPaths: changed };
     } catch (e: unknown) {
