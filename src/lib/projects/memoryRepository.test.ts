@@ -48,6 +48,8 @@ describe("memory repository account ownership", () => {
     semanticSearch.mockReset();
     indexPending.mockReset();
     indexPending.mockResolvedValue(0);
+
+  });
     it("ranks relevant product knowledge before applying the result limit", async () => {
   fixtures.appigen_product_knowledge = [
     {
@@ -69,8 +71,6 @@ describe("memory repository account ownership", () => {
   expect(results).toHaveLength(1);
   expect(results[0].id).toBe("relevant-1");
 });
-  });
-
   it("restricts user-memory retrieval to the authenticated account id", async () => {
     fixtures.appigen_user_memories = [{
       id: "m1", user_id: "user-a", category: "preference",
