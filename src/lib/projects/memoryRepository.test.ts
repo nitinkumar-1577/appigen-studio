@@ -1,6 +1,5 @@
 
-import { beforeEach, describe, expect, it, vi,loadProductKnowledge } from "vitest";
-
+import { beforeEach, describe, expect, it, vi } from "vitest";
 const { queryTrace, fixtures, rpc, semanticSearch, indexPending } = vi.hoisted(() => ({
   queryTrace: [] as Array<{ table: string; method: string; args: unknown[] }>,
   fixtures: {} as Record<string, unknown[]>,
@@ -36,11 +35,11 @@ vi.mock("./semanticMemory", () => ({
 import {
   deleteUserMemory,
   loadOwnedProjectCandidates,
+  loadProductKnowledge,
   loadSafeAccountSettings,
   loadUserMemories,
   searchHistoricalMessages,
 } from "./memoryRepository";
-
 describe("memory repository account ownership", () => {
   beforeEach(() => {
     queryTrace.length = 0;
