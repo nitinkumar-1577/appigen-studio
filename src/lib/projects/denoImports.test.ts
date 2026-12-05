@@ -24,4 +24,23 @@ describe("Deno-compatible project planner imports", () => {
     const planner = readFileSync(resolve(process.cwd(), "src/lib/projects/implementationPlan.ts"), "utf8");
     expect(planner).toContain('from "./pageArchitecture.ts"');
   });
+    it("keeps memory worker imports connected to the shared TypeScript policies", () => {
+    const worker = readFileSync(
+      resolve(process.cwd(), "supabase/functions/appigen-memory-worker/index.ts"),
+      "utf8",
+    );
+
+    expect(worker).toContain('from "../_shared/memoryIndex.ts"');
+    expect(worker).toContain('from "../_shared/memoryJobPolicy.ts"');
+    expect(worker).toContain("shouldRetryMemoryJob(job.attempts, job.max_attempts)");
+    expect(worker).toContain("formatMemoryJobError(error)");
+
+    const policy = readFileSync(
+      resolve(process.cwd(), "supabase/functions/_shared/memoryJobPolicy.ts"),
+      "utf8",
+    );
+
+    expect(policy).toContain("export function shouldRetryMemoryJob");
+    expect(policy).toContain("export function formatMemoryJobError");
+  });
 });
