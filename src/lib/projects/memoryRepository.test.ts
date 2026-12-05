@@ -1,6 +1,5 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const { queryTrace, fixtures, rpc, semanticSearch, indexPending } = vi.hoisted(() => ({
   queryTrace: [] as Array<{ table: string; method: string; args: unknown[] }>,
   fixtures: {} as Record<string, unknown[]>,
@@ -36,11 +35,11 @@ vi.mock("./semanticMemory", () => ({
 import {
   deleteUserMemory,
   loadOwnedProjectCandidates,
+  loadProductKnowledge,
   loadSafeAccountSettings,
   loadUserMemories,
   searchHistoricalMessages,
 } from "./memoryRepository";
-
 describe("memory repository account ownership", () => {
   beforeEach(() => {
     queryTrace.length = 0;
@@ -49,8 +48,29 @@ describe("memory repository account ownership", () => {
     semanticSearch.mockReset();
     indexPending.mockReset();
     indexPending.mockResolvedValue(0);
-  });
 
+  });
+    it("ranks relevant product knowledge before applying the result limit", async () => {
+  fixtures.appigen_product_knowledge = [
+    {
+      id: "recent-1",
+      content: "Unrelated recent release notes",
+      verified_at: "2026-12-05",
+      is_active: true,
+    },
+    {
+      id: "relevant-1",
+      content: "AppiGen memory architecture and retrieval",
+      verified_at: "2026-11-20",
+      is_active: true,
+    },
+  ];
+
+  const results = await loadProductKnowledge("memory", 1);
+
+  expect(results).toHaveLength(1);
+  expect(results[0].id).toBe("relevant-1");
+});
   it("restricts user-memory retrieval to the authenticated account id", async () => {
     fixtures.appigen_user_memories = [{
       id: "m1", user_id: "user-a", category: "preference",

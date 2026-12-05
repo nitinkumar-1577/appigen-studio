@@ -112,16 +112,37 @@ export async function loadProjectKnowledge(userId: string, projectId: string): P
   return data;
 }
 
-export async function loadProductKnowledge(query: string, limit = 4): Promise<ProductKnowledge[]> {
+export async function loadProductKnowledge(
+  query: string,
+  limit = 4,
+): Promise<ProductKnowledge[]> {
+  const safeLimit = Math.max(1, Math.min(limit, 10));
+  const candidateLimit = 50;
+
   const { data, error } = await db.from("appigen_product_knowledge")
-    .select("*").eq("is_active", true).order("verified_at", { ascending: false })
-    .limit(Math.max(1, Math.min(limit, 10)));
+    .select("*")
+    .eq("is_active", true)
+    .order("verified_at", { ascending: false })
+    .limit(candidateLimit);
+
   if (error) throw error;
-  const terms = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((term) => term.length > 2);
-  return (data ?? []).map((entry) => ({
-    entry,
-    score: terms.reduce((sum, term) => sum + (entry.content.toLowerCase().includes(term) ? 1 : 0), 0),
-  })).sort((a, b) => b.score - a.score).map(({ entry }) => entry);
+
+  const terms = query.toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((term) => term.length > 2);
+
+  return (data ?? [])
+    .map((entry) => ({
+      entry,
+      score: terms.reduce(
+        (sum, term) =>
+          sum + (entry.content.toLowerCase().includes(term) ? 1 : 0),
+        0,
+      ),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, safeLimit)
+    .map(({ entry }) => entry);
 }
 
 export async function loadOwnedProjectCandidates(userId: string): Promise<ProjectCandidate[]> {

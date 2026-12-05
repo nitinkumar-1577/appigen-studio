@@ -1,6 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 import { buildProjectInventory, normalizeIndexedMessages, summarizeConversation, extractExplicitPreferences } from "../_shared/memoryIndex.ts";
-
+import {
+  shouldRetryMemoryJob,
+  formatMemoryJobError,
+  classifyMemoryJobFailureResult,
+} from "../_shared/memoryJobPolicy.ts";
 type Json = Record<string, unknown>;
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -167,23 +171,65 @@ async function indexProject(job: Json, userId: string, projectId: string | null)
   }, { onConflict: "user_id,project_id" });
   if (saveError) throw saveError;
 }
+async function refreshProductKnowledgeJob(payload: Json) {
+  const productKey = string(payload.product_key);
+  const version = string(payload.version);
+  const content = string(payload.content);
+  const sourceHash = string(payload.source_hash);
+  const sourcePaths = payload.source_paths;
 
+  if (!productKey || !version || !content) {
+    throw new Error("Product knowledge refresh payload is incomplete.");
+  }
+
+  if (!Array.isArray(sourcePaths) || !sourcePaths.every((path) => typeof path === "string")) {
+    throw new Error("Product knowledge source paths must be an array of strings.");
+  }
+
+  if (!/^[0-9a-f]{64}$/i.test(sourceHash)) {
+    throw new Error("Product knowledge source hash is invalid.");
+  }
+
+  const { data, error } = await supabase.rpc("publish_appigen_product_knowledge", {
+    p_product_key: productKey,
+    p_version: version,
+    p_content: content,
+    p_source_paths: sourcePaths,
+    p_source_hash: sourceHash,
+  });
+
+  if (error) throw error;
+  if (typeof data !== "string") {
+    throw new Error("Product knowledge publish did not return an id.");
+  }
+}
 async function processMemoryJob(job: Json) {
   const userId = string(job.user_id);
   const projectId = typeof job.project_id === "string" ? job.project_id : null;
   const payload = asRecord(job.payload);
   const jobType = string(job.job_type);
+
+  if (jobType === "refresh_product_knowledge") {
+    if (userId) {
+      throw new Error("Product knowledge refresh jobs must be system-owned.");
+    }
+    return await refreshProductKnowledgeJob(payload);
+  }
+
   if (!userId) throw new Error("Memory job is missing its owner.");
-  if (jobType === "index_project") return await indexProject(job, userId, projectId);
- if (jobType === "index_conversation") {
-  return await indexConversation(job, userId, projectId, payload);
-}
-if (jobType === "summarize_conversation") {
-  return await summarizeConversationJob(job, userId, projectId, payload);
-}
-if (jobType === "extract_user_memories") {
-  return await extractUserMemoriesJob(job, userId, projectId, payload);
-}
+
+  if (jobType === "index_project") {
+    return await indexProject(job, userId, projectId);
+  }
+  if (jobType === "index_conversation") {
+    return await indexConversation(job, userId, projectId, payload);
+  }
+  if (jobType === "summarize_conversation") {
+    return await summarizeConversationJob(job, userId, projectId, payload);
+  }
+  if (jobType === "extract_user_memories") {
+    return await extractUserMemoriesJob(job, userId, projectId, payload);
+  }
 
   throw new Error(`Unsupported memory job type: ${jobType}`);
 }
@@ -209,9 +255,41 @@ Deno.serve(async (req: Request) => {
     if (completed !== true) return respond({ ok: false, job_id: jobId, error: "Memory job lease expired before completion." }, 409);
     return respond({ ok: true, job_id: jobId, status: "completed" });
   } catch (error) {
-    const message = (error instanceof Error ? error.message : String(error)).slice(0, 1200);
-    const retry = Number(job.attempts ?? 0) < Number(job.max_attempts ?? 5);
-    await supabase.rpc("fail_appigen_memory_job", { p_job_id: jobId, p_lease_token: leaseToken, p_error: message, p_retry: retry });
-    return respond({ ok: false, job_id: jobId, status: retry ? "retrying" : "failed", error: message }, 500);
+   const message = formatMemoryJobError(error);
+const retry = shouldRetryMemoryJob(job.attempts, job.max_attempts);
+const { data: failed, error: failError } = await supabase.rpc(
+  "fail_appigen_memory_job",
+  {
+    p_job_id: jobId,
+    p_lease_token: leaseToken,
+    p_error: message,
+    p_retry: retry,
+  },
+);
+const failureResult = classifyMemoryJobFailureResult(failed, failError);
+
+if (failureResult === "rpc_error") {
+  return respond({
+    ok: false,
+    job_id: jobId,
+    status: "failure_record_error",
+    error: "Memory job failure could not be recorded.",
+  }, 500);
+}
+
+if (failureResult === "lease_lost") {
+  return respond({
+    ok: false,
+    job_id: jobId,
+    status: "lease_lost",
+    error: message,
+  }, 409);
+}
+return respond({
+  ok: false,
+  job_id: jobId,
+  status: retry ? "retrying" : "failed",
+  error: message,
+}, 500);
   }
 });
