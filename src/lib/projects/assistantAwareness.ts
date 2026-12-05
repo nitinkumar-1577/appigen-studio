@@ -52,8 +52,9 @@ export function classifyAssistantIntent(prompt: string): AssistantIntent {
   if (/\b(build|create|generate|make|banao|bnao|banado)\b/.test(text) && /\b(app|application|website|dashboard|tracker|portal|store|site)\b/.test(text)) return "new_app_generation";
   if (/\b(what is|how|why|when|where|who|kya|kaise|kyun|kab|kahan|kaun)\b/.test(text) || text.endsWith("?")) return "general_knowledge";
   if (/\b(hello|hi|hey|thanks|thank you|good morning|good night|namaste|shukriya)\b/.test(text)) return "general_conversation";
-    if (text.endsWith("?") || text.endsWith("？") || text.endsWith("؟") || text.endsWith("。")) {
+   if (text.endsWith("？") || text.endsWith("؟")) {
     return "general_knowledge";
+  }
   }
   return "ambiguous_request";
 }
