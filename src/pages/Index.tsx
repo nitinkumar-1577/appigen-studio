@@ -2021,6 +2021,21 @@ const unsubscribeSession = subscribeToStudioSession(
       persistWorkspaceNavigation("studio");
     }
     const requestSequence = ++requestSequenceRef.current;
+    
+    // Show the submitted message immediately, before memory, project lookup,
+    // persistence, or AI intent analysis can add network latency.
+    const optimisticSubmittedMessage: ChatMessage = {
+      role: "user",
+      content: trimmed,
+      timestamp: Date.now(),
+      ...(pendingPromptAction?.type === "edit"
+        ? { editedFromTimestamp: pendingPromptAction.targetTimestamp }
+        : {}),
+    };
+    setMessages([...promptHistoryBranch.preservedMessages, optimisticSubmittedMessage]);
+    setPrompt("");
+    promptDirtyRef.current = false;
+
     let chatSaveUpdatedAt = projectUpdatedAt;
     lastReportedRef.current = "";
     isRepairingRef.current = false;
