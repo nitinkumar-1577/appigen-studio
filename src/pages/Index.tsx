@@ -3045,9 +3045,7 @@ activeRequestModeRef.current = questionMode ? "chat" : "build";
   prompt: effectivePrompt,
   code: baseCodeForEdit ?? "",
   messages: nextMessages,
-         baseTitle: lastSyncedTitleRef.current,
-basePrompt: lastSyncedPromptRef.current,
-baseCode: lastSyncedCode,
+     
   baseTitle: lastSyncedTitleRef.current,
   basePrompt: lastSyncedPromptRef.current,
   baseCode: lastSyncedCode,
