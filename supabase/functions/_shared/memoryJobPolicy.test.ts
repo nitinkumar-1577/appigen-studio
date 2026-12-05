@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   shouldRetryMemoryJob,
-  memoryJobRetryDelaySeconds,
   formatMemoryJobError,
   classifyMemoryJobFailureResult,
-} from "./memoryJobPolicy";
+} from "../_shared/memoryJobPolicy.ts";
 
 describe("memory job retry policy", () => {
   it("retries while attempts remain", () => {
