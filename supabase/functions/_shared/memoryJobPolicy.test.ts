@@ -3,6 +3,7 @@ import {
   shouldRetryMemoryJob,
   memoryJobRetryDelaySeconds,
   formatMemoryJobError,
+  classifyMemoryJobFailureResult,
 } from "./memoryJobPolicy";
 
 describe("memory job retry policy", () => {
@@ -35,4 +36,9 @@ describe("memory job retry policy", () => {
     expect(formatMemoryJobError("abcdef", 3)).toBe("abc");
     expect(formatMemoryJobError("x".repeat(1500))).toHaveLength(1200);
   });
+  it("classifies failure RPC outcomes safely", () => {
+  expect(classifyMemoryJobFailureResult(true, null)).toBe("recorded");
+  expect(classifyMemoryJobFailureResult(false, null)).toBe("lease_lost");
+  expect(classifyMemoryJobFailureResult(null, new Error("database error"))).toBe("rpc_error");
+});
 });
