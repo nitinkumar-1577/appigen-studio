@@ -294,7 +294,7 @@ useEffect(() => {
   setPreviewReady(false);
   thumbnailCapturedRef.current = false;
 }, [doc]);
-
+  
   // Listen for preview runtime messages.
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
