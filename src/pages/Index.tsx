@@ -2020,6 +2020,7 @@ const unsubscribeSession = subscribeToStudioSession(
       setSidebarHidden(false);
       persistWorkspaceNavigation("studio");
     }
+    const assistantCategory = classifyAssistantIntent(trimmed);
     const requestSequence = ++requestSequenceRef.current;
     
     // Show the submitted message immediately, before memory, project lookup,
@@ -2035,7 +2036,17 @@ const unsubscribeSession = subscribeToStudioSession(
     setMessages([...promptHistoryBranch.preservedMessages, optimisticSubmittedMessage]);
     setPrompt("");
     promptDirtyRef.current = false;
-
+if ([
+  "general_conversation",
+  "general_knowledge",
+  "programming_help",
+  "settings_question",
+  "conversation_recall",
+  "project_question",
+  "appigen_product_question",
+].includes(assistantCategory)) {
+  setIsChatThinking(true);
+}
     let chatSaveUpdatedAt = projectUpdatedAt;
     lastReportedRef.current = "";
     isRepairingRef.current = false;
@@ -2048,7 +2059,7 @@ const understandingStartedAt = Date.now();
 const recallPrompt = normalizeHinglishRecallPrompt(trimmed, conversationContext);
 let archiveRecallStatus = "";
 const shouldLoadArchivedConversation = asksAboutArchivedConversation(trimmed);
-const assistantCategory = classifyAssistantIntent(trimmed);
+
 let assistantAwarenessContext = "";
 let assistantContextCode = lastCode ?? "";
 let indexedRecallFound = false;
