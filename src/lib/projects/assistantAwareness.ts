@@ -55,7 +55,7 @@ export function classifyAssistantIntent(prompt: string): AssistantIntent {
    if (text.endsWith("？") || text.endsWith("؟")) {
     return "general_knowledge";
   }
-  }
+
   return "ambiguous_request";
 }
 
