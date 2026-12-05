@@ -763,7 +763,7 @@ export const PromptPanel = ({
 
   // Animated Lovable-style placeholder suggestions.
   useEffect(() => {
-    if (hasCode || prompt.trim() || isBuilding) {
+ if (hasCode || prompt.trim() || isBuilding || messages.length > 0) {
       setAnimatedPlaceholder("");
       return;
     }
@@ -801,8 +801,7 @@ export const PromptPanel = ({
     timer = window.setTimeout(type, 500);
 
     return () => window.clearTimeout(timer);
-  }, [hasCode, prompt, isBuilding]);
-
+}, [hasCode, prompt, isBuilding, messages.length]);
   useEffect(
     () => () => {
       recRef.current?.abort?.();
