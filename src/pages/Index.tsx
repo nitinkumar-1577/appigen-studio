@@ -5422,7 +5422,7 @@ onOpenProject={openSavedProject}
           </main>
         </div>
       </div>
-
+      <SemanticMemoryProgressPanel />
       <AuthModal
         open={authOpen}
         recoveryPending={recoveryPending}
