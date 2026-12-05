@@ -2082,8 +2082,9 @@ if (session?.user?.id) {
     }
   }
 
-  const needsProjectInventory = ["project_question", "project_modification", "troubleshooting"].includes(assistantCategory);
-  if (needsProjectInventory) {
+const needsProjectInventory =
+  ["project_question", "project_modification", "troubleshooting"].includes(assistantCategory) ||
+  Boolean(selectedProjectAtSubmit?.project?.id);  if (needsProjectInventory) {
     try {
       const candidates = await loadOwnedProjectCandidates(userId);
       const currentProjectId = selectedProjectAtSubmit?.project.id ?? projectId ?? null;
