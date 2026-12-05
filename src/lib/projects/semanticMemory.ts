@@ -265,7 +265,7 @@ export async function indexPendingSemanticMemoryMessages(
 
         for (let index = 0; index < messages.length; index++) {
           checkCancelled(signal);
-          await verifySignedInUser(userId);
+        
 
           const message = messages[index];
 
