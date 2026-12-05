@@ -253,12 +253,39 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
    const message = formatMemoryJobError(error);
 const retry = shouldRetryMemoryJob(job.attempts, job.max_attempts);
-await supabase.rpc("fail_appigen_memory_job", {
-  p_job_id: jobId,
-  p_lease_token: leaseToken,
-  p_error: message,
-  p_retry: retry,
-});
-    return respond({ ok: false, job_id: jobId, status: retry ? "retrying" : "failed", error: message }, 500);
+const { data: failed, error: failError } = await supabase.rpc(
+  "fail_appigen_memory_job",
+  {
+    p_job_id: jobId,
+    p_lease_token: leaseToken,
+    p_error: message,
+    p_retry: retry,
+  },
+);
+
+if (failError) {
+  return respond({
+    ok: false,
+    job_id: jobId,
+    status: "failure_record_error",
+    error: "Memory job failure could not be recorded.",
+  }, 500);
+}
+
+if (failed !== true) {
+  return respond({
+    ok: false,
+    job_id: jobId,
+    status: "lease_lost",
+    error: message,
+  }, 409);
+}
+
+return respond({
+  ok: false,
+  job_id: jobId,
+  status: retry ? "retrying" : "failed",
+  error: message,
+}, 500);
   }
 });
