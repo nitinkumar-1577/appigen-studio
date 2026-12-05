@@ -2318,6 +2318,49 @@ let understandingFallbackUsed = false;
       if (error) throw error;
 
       const result = data?.understanding;
+            if (
+        result?.needsArchiveRecall === true &&
+        session?.user?.id &&
+        !indexedRecallFound &&
+        !shouldLoadArchivedConversation &&
+        assistantCategory !== "conversation_recall"
+      ) {
+        try {
+          const historical = rankMemoryMessages(
+            recallPrompt,
+            await searchHistoricalMessages(
+              session.user.id,
+              recallPrompt,
+              null,
+              12,
+            ),
+            8,
+          );
+
+          if (historical.length > 0) {
+            indexedRecallFound = true;
+
+            assistantAwarenessContext = [
+              assistantAwarenessContext,
+              formatRecallContext(historical),
+            ]
+              .filter(Boolean)
+              .join("\n\n")
+              .slice(0, 12000);
+
+            archiveRecallStatus =
+              `ARCHIVE_RECALL: Found ${historical.length} relevant messages in previous chats. Use these messages as evidence.`;
+          } else {
+            archiveRecallStatus =
+              "ARCHIVE_RECALL: No matching previous messages were found. Do not guess what the user said.";
+          }
+        } catch (error) {
+          console.warn(
+            "AI-detected archived conversation recall failed:",
+            error,
+          );
+        }
+      }
       if (result && typeof result.shouldBuild === "boolean") {
   conversationUnderstandingText = [
     `Detected intent: ${String(result.intent ?? "unknown")}`,
