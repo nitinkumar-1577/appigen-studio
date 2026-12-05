@@ -1,5 +1,5 @@
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi,loadProductKnowledge } from "vitest";
 
 const { queryTrace, fixtures, rpc, semanticSearch, indexPending } = vi.hoisted(() => ({
   queryTrace: [] as Array<{ table: string; method: string; args: unknown[] }>,
