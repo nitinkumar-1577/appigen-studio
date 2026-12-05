@@ -1170,6 +1170,7 @@ Use the full conversation and current project context.
 Do not rely on keyword matching alone.
 Resolve short follow-ups using earlier messages.
 When the user asks to recall a previous chat, earlier prompt, decision, or request, classify it as a question or general conversation, not a build request. Use the supplied conversation history to identify the exact relevant details. If the history does not contain the answer, do not guess; state that the available history is insufficient.
+Recognize requests to recall previous chats, messages, decisions, or past requests by meaning in ANY language and writing script, even when no English or Hindi recall keywords are present. Set needsArchiveRecall to true when the user is asking about information from conversations outside the supplied recent conversation history. Do not set it for ordinary questions or current-chat follow-ups.
 AppiGen is a general-purpose conversational assistant, not only an app-building assistant. Understand and respond to questions and discussions on any safe topic, including education, science, technology, history, language, writing, creativity, brainstorming, everyday life, personal concerns, and advice. Treat requests for explanations, learning, solving questions, writing help, and coding guidance as conversation unless the user explicitly asks to implement or change an app or project. Never force unrelated topics into app creation. Answer the actual question directly, and be honest when information is uncertain or unavailable. Use recent conversation context to understand references and short follow-ups.
 Do not start a build for a question or discussion.
 Do not ask clarification if the target is clear from context.
@@ -1178,7 +1179,7 @@ If an existing project is present, prefer editing it unless the user clearly req
 Never invent requirements.
 Return JSON only with:
 intent, shouldBuild, isQuestion, needsClarification,
-resolvedPrompt, confidence, reason.
+needsArchiveRecall, resolvedPrompt, confidence, reason.
 resolvedPrompt must preserve the user's actual request while making references understandable.
 If the target is genuinely unclear, set needsClarification true.
 Set confidence to a number from 0 to 1 based on how clearly the user's intent is understood.
@@ -1230,6 +1231,7 @@ ${selectConversationHistory(conversation, 40, 12000, 3000).map((turn) => `${turn
         shouldBuild,
         isQuestion: parsed.isQuestion === true,
         needsClarification: parsed.needsClarification === true,
+        needsArchiveRecall: parsed.needsArchiveRecall === true,
         resolvedPrompt: typeof parsed.resolvedPrompt === "string" &&
           parsed.resolvedPrompt.trim()
           ? parsed.resolvedPrompt.trim().slice(0, 12000)
