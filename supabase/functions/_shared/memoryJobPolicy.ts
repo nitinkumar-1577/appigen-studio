@@ -29,3 +29,10 @@ export function formatMemoryJobError(
   const safeLimit = Math.max(1, Math.min(maxLength, 1200));
   return message.slice(0, safeLimit);
 }
+export function classifyMemoryJobFailureResult(
+  data: unknown,
+  error: unknown,
+): "recorded" | "rpc_error" | "lease_lost" {
+  if (error) return "rpc_error";
+  return data === true ? "recorded" : "lease_lost";
+}
