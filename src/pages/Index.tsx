@@ -3039,15 +3039,17 @@ activeRequestModeRef.current = questionMode ? "chat" : "build";
             ? projectTitle
             : suggestProjectTitle(trimmed);
 
-        const durableProjectId = await persistProject({
-          projectId: editMode ? projectId : null,
-          userId: session.user.id,
-          title: durableTitle,
-        prompt: effectivePrompt,
-          code: baseCodeForEdit ?? "",
-          messages: nextMessages,
-        });
-
+       const durableProjectId = await persistProject({
+  projectId: editMode ? projectId : null,
+  userId: session.user.id,
+  title: durableTitle,
+  prompt: effectivePrompt,
+  code: baseCodeForEdit ?? "",
+  messages: nextMessages,
+  baseTitle: lastSyncedTitleRef.current,
+  basePrompt: lastSyncedPromptRef.current,
+  baseCode: lastSyncedCode,
+});
         setProjectId(durableProjectId);
 
               const queuedMessage: ChatMessage = {
